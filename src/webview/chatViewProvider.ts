@@ -17,6 +17,7 @@ import { SkillsManager } from '../context/skillsManager';
 import { getWorkspaceContextForPrompt } from '../context/workspaceContext';
 import { TypedEventBus } from '../core/eventBus';
 import { ExtensionLogger } from '../core/logger';
+import { ChangeStagingManager } from '../features/changeStagingManager';
 import { CodeGenerator } from '../features/codeGenerator';
 import { ChatPromptTarget } from '../features/debuggerAssistant';
 import { ChatMessage } from '../providers/baseProvider';
@@ -63,7 +64,8 @@ export class ChatViewProvider
     private readonly eventBus: TypedEventBus,
     private readonly approvalGate: ApprovalGate,
     private readonly agentLoop: AgentLoop,
-    private readonly logger: ExtensionLogger
+    private readonly logger: ExtensionLogger,
+    private readonly stagingManager: ChangeStagingManager
   ) {
     this.sessions = this.workspaceState.get<ChatSession[]>(
       ChatViewProvider.SESSIONS_KEY,
@@ -156,6 +158,12 @@ export class ChatViewProvider
     });
     this.eventBus.onArtifact((ev) => {
       void this.view?.webview.postMessage({ type: 'artifactCard', ...ev });
+    });
+    this.eventBus.onStagingUpdate((ev) => {
+      void this.view?.webview.postMessage({ type: 'stagingUpdate', ...ev });
+    });
+    this.eventBus.onTerminalOutput((ev) => {
+      void this.view?.webview.postMessage({ type: 'terminalOutput', ...ev });
     });
 
     webviewView.webview.onDidReceiveMessage(async (msg) => {
@@ -265,6 +273,27 @@ export class ChatViewProvider
             undefined,
             'fast'
           );
+          break;
+        }
+        case 'acceptAllChanges': {
+          this.stagingManager.acceptAll();
+          break;
+        }
+        case 'rejectAllChanges': {
+          const count = await this.stagingManager.rejectAll();
+          vscode.window.showInformationMessage(
+            `OmniCode AI: Reverted ${count} file(s).`
+          );
+          break;
+        }
+        case 'openChangedFile': {
+          const fullPath = msg.fullPath as string;
+          if (fullPath) {
+            const doc = await vscode.workspace.openTextDocument(
+              vscode.Uri.file(fullPath)
+            );
+            await vscode.window.showTextDocument(doc, { preview: true });
+          }
           break;
         }
         case 'changeProvider':
@@ -651,6 +680,7 @@ export class ChatViewProvider
           mode: effectiveMode,
           sessionId: this.activeSessionId,
           artifactManager,
+          stagingManager: this.stagingManager,
           signal: controller.signal,
           onToken: (token) => {
             void this.view?.webview.postMessage({ type: 'streamToken', token });
@@ -908,6 +938,8 @@ export class ChatViewProvider
       Ask anything, press <code>Ctrl+L</code> to mark code, or drag &amp; drop / click <code>+</code> to attach files &amp; folders.
     </div>
   </div>
+
+  <div id="stagingBar" class="staging-bar hidden"></div>
 
   <div class="composer">
     <div id="slashMenu" class="slash-menu hidden"></div>

@@ -58,6 +58,15 @@ export class EditFileTool implements AgentTool {
     const added = replacement.split(/\r?\n/).length;
     const removed = target.split(/\r?\n/).length;
 
+    ctx.stagingManager?.recordChange({
+      relativePath: relPath,
+      fullPath,
+      status: 'modified',
+      originalContent: original,
+      addedLines: added,
+      removedLines: removed,
+    });
+
     ctx.eventBus.emitActionLog({
       verb: 'Updated',
       file: relPath,

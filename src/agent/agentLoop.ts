@@ -1,5 +1,6 @@
 import { ArtifactManager } from '../artifacts/artifactManager';
 import { TypedEventBus } from '../core/eventBus';
+import { ChangeStagingManager } from '../features/changeStagingManager';
 import {
   ChatMessage,
   LLMProvider,
@@ -35,6 +36,7 @@ export interface AgentRunOptions {
   mode?: AgentMode;
   sessionId?: string;
   artifactManager?: ArtifactManager;
+  stagingManager?: ChangeStagingManager;
   signal?: AbortSignal;
   maxIterations?: number;
   onToken: (token: string) => void;
@@ -70,6 +72,7 @@ export class AgentLoop {
       approvalGate: this.approvalGate,
       sessionId: options.sessionId,
       artifactManager: options.artifactManager,
+      stagingManager: options.stagingManager,
       signal: options.signal,
     };
 

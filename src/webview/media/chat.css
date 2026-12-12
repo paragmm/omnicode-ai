@@ -393,6 +393,61 @@ body {
   cursor: pointer;
 }
 
+.staging-bar {
+  border-top: 1px solid var(--vscode-panel-border);
+  background-color: var(--vscode-sideBarSectionHeader-background);
+  padding: 6px 10px;
+  font-size: 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.staging-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 600;
+}
+
+.staging-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.staging-actions button {
+  border: none;
+  border-radius: 4px;
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.staging-files {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 90px;
+  overflow-y: auto;
+}
+
+.staging-file-row {
+  display: flex;
+  justify-content: space-between;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 3px;
+}
+
+.staging-file-row:hover {
+  background-color: var(--vscode-list-hoverBackground);
+}
+
+.staging-delta {
+  color: var(--vscode-descriptionForeground);
+}
+
 .message-role {
   font-size: 10px;
   font-weight: 600;

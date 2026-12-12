@@ -1,5 +1,6 @@
 import { ArtifactManager } from '../artifacts/artifactManager';
 import { TypedEventBus } from '../core/eventBus';
+import { ChangeStagingManager } from '../features/changeStagingManager';
 import { ToolCall, ToolDefinition, ToolResult } from '../providers/baseProvider';
 import { ApprovalGate } from './approvalGate';
 
@@ -9,6 +10,7 @@ export interface ToolContext {
   approvalGate: ApprovalGate;
   sessionId?: string;
   artifactManager?: ArtifactManager;
+  stagingManager?: ChangeStagingManager;
   signal?: AbortSignal;
 }
 

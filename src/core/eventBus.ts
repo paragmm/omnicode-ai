@@ -58,6 +58,26 @@ export interface ArtifactEvent {
   requiresApproval: boolean;
 }
 
+export interface StagedFileSummary {
+  relativePath: string;
+  fullPath: string;
+  status: 'created' | 'modified';
+  addedLines: number;
+  removedLines: number;
+}
+
+export interface StagingUpdateEvent {
+  files: StagedFileSummary[];
+}
+
+export interface TerminalOutputEvent {
+  id: string;
+  command: string;
+  chunk?: string;
+  exitCode?: number;
+  done?: boolean;
+}
+
 export class TypedEventBus implements vscode.Disposable {
   private readonly onFocusEmitter = new vscode.EventEmitter<AgentFocusEvent>();
   private readonly onToolStartEmitter = new vscode.EventEmitter<ToolStartEvent>();
@@ -67,6 +87,10 @@ export class TypedEventBus implements vscode.Disposable {
     new vscode.EventEmitter<ApprovalRequestEvent>();
   private readonly onStepsEmitter = new vscode.EventEmitter<StepsUpdateEvent>();
   private readonly onArtifactEmitter = new vscode.EventEmitter<ArtifactEvent>();
+  private readonly onStagingUpdateEmitter =
+    new vscode.EventEmitter<StagingUpdateEvent>();
+  private readonly onTerminalOutputEmitter =
+    new vscode.EventEmitter<TerminalOutputEvent>();
 
   readonly onFocus = this.onFocusEmitter.event;
   readonly onToolStart = this.onToolStartEmitter.event;
@@ -75,6 +99,8 @@ export class TypedEventBus implements vscode.Disposable {
   readonly onApprovalRequest = this.onApprovalRequestEmitter.event;
   readonly onSteps = this.onStepsEmitter.event;
   readonly onArtifact = this.onArtifactEmitter.event;
+  readonly onStagingUpdate = this.onStagingUpdateEmitter.event;
+  readonly onTerminalOutput = this.onTerminalOutputEmitter.event;
 
   emitFocus(event: AgentFocusEvent): void {
     this.onFocusEmitter.fire(event);
@@ -104,6 +130,14 @@ export class TypedEventBus implements vscode.Disposable {
     this.onArtifactEmitter.fire(event);
   }
 
+  emitStagingUpdate(event: StagingUpdateEvent): void {
+    this.onStagingUpdateEmitter.fire(event);
+  }
+
+  emitTerminalOutput(event: TerminalOutputEvent): void {
+    this.onTerminalOutputEmitter.fire(event);
+  }
+
   dispose(): void {
     this.onFocusEmitter.dispose();
     this.onToolStartEmitter.dispose();
@@ -112,5 +146,7 @@ export class TypedEventBus implements vscode.Disposable {
     this.onApprovalRequestEmitter.dispose();
     this.onStepsEmitter.dispose();
     this.onArtifactEmitter.dispose();
+    this.onStagingUpdateEmitter.dispose();
+    this.onTerminalOutputEmitter.dispose();
   }
 }

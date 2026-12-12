@@ -24,10 +24,13 @@ import {
   DIFF_SCHEME,
   DiffContentProvider,
 } from './features/codeGenerator';
+import { ChangeStagingManager } from './features/changeStagingManager';
 import {
   DebuggerAssistant,
   OmniCodeActionProvider,
 } from './features/debuggerAssistant';
+import { InlineDiffDecorator } from './features/inlineDiffDecorator';
+import { InlineEditController } from './features/inlineEditController';
 import { TestGenerator } from './features/testGenerator';
 import { ProviderRouter } from './providers/providerRouter';
 import { ChatViewProvider } from './webview/chatViewProvider';
@@ -61,6 +64,12 @@ export function activate(context: vscode.ExtensionContext): void {
   void rag.indexWorkspace();
   const diffProvider = new DiffContentProvider();
   const codeGenerator = new CodeGenerator(router, diffProvider);
+  const inlineDiffDecorator = new InlineDiffDecorator();
+  const inlineEditController = new InlineEditController(
+    router,
+    inlineDiffDecorator
+  );
+  const stagingManager = new ChangeStagingManager(eventBus);
   const chatProvider = new ChatViewProvider(
     context.extensionUri,
     settings,
@@ -71,7 +80,8 @@ export function activate(context: vscode.ExtensionContext): void {
     eventBus,
     approvalGate,
     agentLoop,
-    logger
+    logger,
+    stagingManager
   );
   const debuggerAssistant = new DebuggerAssistant(chatProvider);
   const testGenerator = new TestGenerator(router);
@@ -80,6 +90,11 @@ export function activate(context: vscode.ExtensionContext): void {
     logger,
     eventBus,
     diffProvider,
+    inlineDiffDecorator,
+    vscode.languages.registerCodeLensProvider(
+      { scheme: 'file' },
+      inlineDiffDecorator
+    ),
     vscode.workspace.registerTextDocumentContentProvider(
       DIFF_SCHEME,
       diffProvider
@@ -110,6 +125,15 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand('omnicode.generateCode', async () => {
       await codeGenerator.generateCode();
+    }),
+    vscode.commands.registerCommand('omnicode.inlineEdit', async () => {
+      await inlineEditController.runInlineEdit();
+    }),
+    vscode.commands.registerCommand('omnicode.acceptInlineEdit', () => {
+      inlineEditController.acceptInlineEdit();
+    }),
+    vscode.commands.registerCommand('omnicode.rejectInlineEdit', async () => {
+      await inlineEditController.rejectInlineEdit();
     }),
     vscode.commands.registerCommand(
       'omnicode.debugSelection',

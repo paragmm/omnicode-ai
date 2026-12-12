@@ -22,6 +22,7 @@
   const stepsPanel = document.getElementById('stepsPanel');
   const stepsSummary = document.getElementById('stepsSummary');
   const stepsList = document.getElementById('stepsList');
+  const stagingBar = document.getElementById('stagingBar');
   const contextChipsEl = document.getElementById('contextChips');
   const markedChipsEl = document.getElementById('markedChips');
   const promptInput = document.getElementById('promptInput');
@@ -705,6 +706,86 @@
         card.appendChild(title);
         card.appendChild(actions);
         messagesEl.appendChild(card);
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+        break;
+      }
+      case 'stagingUpdate': {
+        const files = msg.files || [];
+        if (files.length === 0) {
+          stagingBar.classList.add('hidden');
+          stagingBar.innerHTML = '';
+          break;
+        }
+        stagingBar.classList.remove('hidden');
+        stagingBar.innerHTML = '';
+
+        const header = document.createElement('div');
+        header.className = 'staging-header';
+        const title = document.createElement('span');
+        title.textContent = `${files.length} file${files.length === 1 ? '' : 's'} changed`;
+
+        const actions = document.createElement('div');
+        actions.className = 'staging-actions';
+        const acceptBtn = document.createElement('button');
+        acceptBtn.className = 'approve-btn';
+        acceptBtn.textContent = 'Accept All';
+        acceptBtn.addEventListener('click', () => {
+          vscode.postMessage({ type: 'acceptAllChanges' });
+        });
+
+        const rejectBtn = document.createElement('button');
+        rejectBtn.className = 'deny-btn';
+        rejectBtn.textContent = 'Reject All';
+        rejectBtn.addEventListener('click', () => {
+          vscode.postMessage({ type: 'rejectAllChanges' });
+        });
+
+        actions.appendChild(acceptBtn);
+        actions.appendChild(rejectBtn);
+        header.appendChild(title);
+        header.appendChild(actions);
+        stagingBar.appendChild(header);
+
+        const list = document.createElement('div');
+        list.className = 'staging-files';
+        for (const f of files) {
+          const row = document.createElement('div');
+          row.className = 'staging-file-row';
+          row.innerHTML = `<span>${f.relativePath}</span><span class="staging-delta">+${f.addedLines} -${f.removedLines}</span>`;
+          row.addEventListener('click', () => {
+            vscode.postMessage({ type: 'openChangedFile', fullPath: f.fullPath });
+          });
+          list.appendChild(row);
+        }
+        stagingBar.appendChild(list);
+        break;
+      }
+      case 'terminalOutput': {
+        clearEmptyState();
+        let card = messagesEl.querySelector(`.tool-card[data-term-id="${msg.id}"]`);
+        if (!card) {
+          card = document.createElement('details');
+          card.className = 'tool-card';
+          card.dataset.termId = msg.id;
+          card.open = true;
+
+          const summary = document.createElement('summary');
+          summary.innerHTML = `<span>💻 ${msg.command}</span><span class="action-detail">Running...</span>`;
+          const pre = document.createElement('pre');
+          card.appendChild(summary);
+          card.appendChild(pre);
+          messagesEl.appendChild(card);
+        }
+        const pre = card.querySelector('pre');
+        if (pre && msg.chunk) {
+          pre.textContent += msg.chunk;
+        }
+        if (msg.done) {
+          const status = card.querySelector('.action-detail');
+          if (status) {
+            status.textContent = `exit ${msg.exitCode}`;
+          }
+        }
         messagesEl.scrollTop = messagesEl.scrollHeight;
         break;
       }

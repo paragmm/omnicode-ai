@@ -41,15 +41,26 @@ export class WriteFileTool implements AgentTool {
 
     const fullPath = resolveSafeWorkspacePath(ctx.workspaceRoot, relPath);
     let existed = false;
+    let previousContent: string | undefined;
     try {
-      await fs.stat(fullPath);
+      previousContent = await fs.readFile(fullPath, 'utf8');
       existed = true;
     } catch {
       existed = false;
     }
 
+    const finalContent = content.trimEnd() + '\n';
     await fs.mkdir(path.dirname(fullPath), { recursive: true });
-    await fs.writeFile(fullPath, content.trimEnd() + '\n', 'utf8');
+    await fs.writeFile(fullPath, finalContent, 'utf8');
+
+    ctx.stagingManager?.recordChange({
+      relativePath: relPath,
+      fullPath,
+      status: existed ? 'modified' : 'created',
+      originalContent: previousContent,
+      addedLines: finalContent.split(/\r?\n/).length,
+      removedLines: previousContent ? previousContent.split(/\r?\n/).length : 0,
+    });
 
     ctx.eventBus.emitActionLog({
       verb: existed ? 'Updated' : 'Created',

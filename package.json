@@ -80,6 +80,21 @@
           "category": "OmniCode AI"
         },
         {
+          "command": "omnicode.inlineEdit",
+          "title": "Inline Edit",
+          "category": "OmniCode AI"
+        },
+        {
+          "command": "omnicode.acceptInlineEdit",
+          "title": "Accept Inline Edit",
+          "category": "OmniCode AI"
+        },
+        {
+          "command": "omnicode.rejectInlineEdit",
+          "title": "Discard Inline Edit",
+          "category": "OmniCode AI"
+        },
+        {
           "command": "omnicode.acceptDiff",
           "title": "Accept Suggested Changes",
           "category": "OmniCode AI",
@@ -103,6 +118,12 @@
           "command": "omnicode.addSelectionToChat",
           "key": "ctrl+l",
           "mac": "cmd+l",
+          "when": "editorTextFocus"
+        },
+        {
+          "command": "omnicode.inlineEdit",
+          "key": "ctrl+i",
+          "mac": "cmd+i",
           "when": "editorTextFocus"
         }
       ],
@@ -166,6 +187,16 @@
             "type": "string",
             "default": "qwen2.5-coder:7b",
             "description": "Default model identifier for the active provider."
+          },
+          "omnicode.terminalApproval": {
+            "type": "string",
+            "enum": [
+              "ask",
+              "safe-readonly",
+              "auto"
+            ],
+            "default": "ask",
+            "description": "Terminal command approval policy: ask before every command, auto-run safe read-only commands, or auto-run non-destructive commands."
           }
         }
       }
