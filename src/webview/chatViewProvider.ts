@@ -1,5 +1,7 @@
 import * as crypto from 'crypto';
 import * as vscode from 'vscode';
+import { AgentLoop } from '../agent/agentLoop';
+import { ApprovalGate } from '../agent/approvalGate';
 import { ProviderId, SettingsManager } from '../config/settingsManager';
 import {
   formatDiagnosticsForPrompt,
@@ -11,6 +13,8 @@ import {
 } from '../context/editorContext';
 import { ProjectRagPipeline } from '../context/ragPipeline';
 import { getWorkspaceContextForPrompt } from '../context/workspaceContext';
+import { TypedEventBus } from '../core/eventBus';
+import { ExtensionLogger } from '../core/logger';
 import { CodeGenerator } from '../features/codeGenerator';
 import { ChatPromptTarget } from '../features/debuggerAssistant';
 import { ChatMessage } from '../providers/baseProvider';
@@ -52,7 +56,11 @@ export class ChatViewProvider
     private readonly router: ProviderRouter,
     private readonly codeGenerator: CodeGenerator,
     private readonly rag: ProjectRagPipeline,
-    private readonly workspaceState: vscode.Memento
+    private readonly workspaceState: vscode.Memento,
+    private readonly eventBus: TypedEventBus,
+    private readonly approvalGate: ApprovalGate,
+    private readonly agentLoop: AgentLoop,
+    private readonly logger: ExtensionLogger
   ) {
     this.sessions = this.workspaceState.get<ChatSession[]>(
       ChatViewProvider.SESSIONS_KEY,
@@ -124,6 +132,22 @@ export class ChatViewProvider
     };
 
     webviewView.webview.html = this.getHtmlForWebview(webviewView.webview);
+
+    this.eventBus.onFocus((ev) => {
+      void this.view?.webview.postMessage({ type: 'focusStatus', ...ev });
+    });
+    this.eventBus.onToolStart((ev) => {
+      void this.view?.webview.postMessage({ type: 'toolStart', ...ev });
+    });
+    this.eventBus.onToolEnd((ev) => {
+      void this.view?.webview.postMessage({ type: 'toolEnd', ...ev });
+    });
+    this.eventBus.onActionLog((ev) => {
+      void this.view?.webview.postMessage({ type: 'actionLog', ...ev });
+    });
+    this.eventBus.onApprovalRequest((ev) => {
+      void this.view?.webview.postMessage({ type: 'approvalRequest', ...ev });
+    });
 
     webviewView.webview.onDidReceiveMessage(async (msg) => {
       switch (msg.type) {
@@ -200,6 +224,13 @@ export class ChatViewProvider
         case 'manageApiKeys': {
           await this.settings.manageApiKeysAndEndpoints();
           await this.syncState();
+          break;
+        }
+        case 'approvalResponse': {
+          this.approvalGate.resolveApproval(
+            msg.id as string,
+            Boolean(msg.approved)
+          );
           break;
         }
         case 'changeProvider':
@@ -508,11 +539,12 @@ export class ChatViewProvider
 
     const systemContent =
       customSystemPrompt ??
-    [
-      'You are OmniCode AI, a coding assistant inside VS Code.',
-      'When asked to create or generate a new file, output a heading with the relative file path like `### path/to/file.ext` followed by a fenced code block containing the complete file contents.',
-      'When asked to update, modify, or add a section to an existing file (such as the active file), you MUST preserve all existing code, layout, and styles—only modify or insert the requested part, and output the updated file under `### path/to/file.ext` followed by a fenced code block.',
-    ].join(' ');
+      [
+        'You are OmniCode AI, an autonomous coding agent inside VS Code.',
+        'You have tools to read files (`read_file`), list/search the workspace (`list_dir`, `search_files`), edit or create files (`edit_file`, `write_file`), search the internet (`web_search`, `fetch_url`), and run terminal commands (`run_command`).',
+        'Use tools to inspect existing files before modifying them, verify changes, and research up-to-date docs online when needed.',
+        'If you output code blocks directly without using tools, use `### path/to/file.ext` followed by a fenced code block.',
+      ].join(' ');
 
     const enrichedUserMessage =
       contextSections.length > 0 && !customSystemPrompt
@@ -534,6 +566,38 @@ export class ChatViewProvider
       { role: 'system', content: systemContent },
       ...this.history.slice(-10),
     ];
+
+    const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    if (!customSystemPrompt && workspaceRoot) {
+      try {
+        const result = await this.agentLoop.run({
+          provider: this.router.getProvider(),
+          model: this.settings.getDefaultModel(),
+          messages,
+          workspaceRoot,
+          signal: controller.signal,
+          onToken: (token) => {
+            void this.view?.webview.postMessage({ type: 'streamToken', token });
+          },
+        });
+        if (result.finalText) {
+          this.history.push({ role: 'assistant', content: result.finalText });
+          this.persistSessions();
+        }
+        void this.view?.webview.postMessage({ type: 'streamEnd' });
+        if (result.finalText && result.toolCallsExecuted === 0) {
+          void this.extractAndCreateFiles(result.finalText);
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.logger.error('AgentLoop failed', err);
+        void this.view?.webview.postMessage({
+          type: 'streamError',
+          error: msg,
+        });
+      }
+      return;
+    }
 
     await this.router.streamChat(
       messages,
@@ -750,6 +814,11 @@ export class ChatViewProvider
       <button id="closeSessionsBtn" class="icon-btn" title="Close">×</button>
     </div>
     <div id="sessionsList" class="sessions-list"></div>
+  </div>
+
+  <div id="focusBanner" class="focus-banner hidden">
+    <span class="pulse-dot"></span>
+    <span id="focusText">Thinking...</span>
   </div>
 
   <div id="messages" class="messages">

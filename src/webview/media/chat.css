@@ -234,6 +234,99 @@ body {
   font-size: 11px;
 }
 
+.focus-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
+  background-color: var(--vscode-editor-background);
+  border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.pulse-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: var(--vscode-textLink-foreground);
+  animation: omnicode-pulse 1.2s infinite ease-in-out;
+}
+
+@keyframes omnicode-pulse {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
+}
+
+.tool-card {
+  padding: 6px 9px;
+  border-radius: 6px;
+  background-color: var(--vscode-editor-background);
+  border: 1px solid var(--vscode-panel-border);
+  font-size: 12px;
+}
+
+.tool-card summary {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.tool-card pre {
+  margin: 6px 0 0;
+  padding: 6px;
+  border-radius: 4px;
+  background-color: var(--vscode-textCodeBlock-background);
+  font-family: var(--vscode-editor-font-family);
+  font-size: 11px;
+  overflow-x: auto;
+  white-space: pre-wrap;
+}
+
+.approval-card {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background-color: var(--vscode-editor-background);
+  border: 1px solid var(--vscode-focusBorder);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.approval-cmd {
+  font-family: var(--vscode-editor-font-family);
+  font-size: 12px;
+  padding: 5px 7px;
+  border-radius: 4px;
+  background-color: var(--vscode-textCodeBlock-background);
+}
+
+.approval-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.approval-actions button {
+  border: none;
+  border-radius: 4px;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.approve-btn {
+  background-color: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
+}
+
+.deny-btn {
+  background-color: var(--vscode-button-secondaryBackground);
+  color: var(--vscode-button-secondaryForeground);
+}
+
 .message-role {
   font-size: 10px;
   font-weight: 600;

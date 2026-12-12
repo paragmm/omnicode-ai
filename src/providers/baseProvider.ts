@@ -1,10 +1,33 @@
+export interface ToolDefinition {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+}
+
+export interface ToolCall {
+  id: string;
+  name: string;
+  arguments: Record<string, unknown>;
+}
+
+export interface ToolResult {
+  toolCallId: string;
+  name: string;
+  output: string;
+  isError?: boolean;
+}
+
 export interface ChatMessage {
-  role: 'system' | 'user' | 'assistant';
+  role: 'system' | 'user' | 'assistant' | 'tool';
   content: string;
+  toolCalls?: ToolCall[];
+  toolCallId?: string;
+  toolName?: string;
 }
 
 export interface StreamCallbacks {
   onToken: (token: string) => void;
+  onToolCalls?: (toolCalls: ToolCall[]) => void;
   onComplete: (fullText: string) => void;
   onError: (err: Error) => void;
 }
@@ -16,7 +39,8 @@ export interface LLMProvider {
     messages: ChatMessage[],
     model: string,
     callbacks: StreamCallbacks,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    tools?: ToolDefinition[]
   ): Promise<void>;
 }
 

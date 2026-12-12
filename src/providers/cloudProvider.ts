@@ -1,7 +1,13 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { GoogleGenerativeAI } from '@google/generative-ai';
+import { GoogleGenerativeAI, SchemaType } from '@google/generative-ai';
 import OpenAI from 'openai';
-import { ChatMessage, LLMProvider, StreamCallbacks } from './baseProvider';
+import {
+  ChatMessage,
+  LLMProvider,
+  StreamCallbacks,
+  ToolCall,
+  ToolDefinition,
+} from './baseProvider';
 
 export type ApiKeyResolver = () => Promise<string | undefined>;
 
@@ -60,7 +66,8 @@ export class OpenAICompatibleProvider implements LLMProvider {
     messages: ChatMessage[],
     model: string,
     callbacks: StreamCallbacks,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    tools?: ToolDefinition[]
   ): Promise<void> {
     const apiKey = await this.getApiKey();
     if (!apiKey) {
@@ -78,12 +85,56 @@ export class OpenAICompatibleProvider implements LLMProvider {
       baseURL,
     });
 
+    const mappedMessages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] =
+      messages.map((m) => {
+        if (m.role === 'tool') {
+          return {
+            role: 'tool',
+            tool_call_id: m.toolCallId ?? '',
+            content: m.content,
+          };
+        }
+        if (m.role === 'assistant' && m.toolCalls && m.toolCalls.length > 0) {
+          return {
+            role: 'assistant',
+            content: m.content || null,
+            tool_calls: m.toolCalls.map((tc) => ({
+              id: tc.id,
+              type: 'function' as const,
+              function: {
+                name: tc.name,
+                arguments: JSON.stringify(tc.arguments),
+              },
+            })),
+          };
+        }
+        return { role: m.role, content: m.content };
+      });
+
+    const openAiTools =
+      tools && tools.length > 0
+        ? tools.map((t) => ({
+            type: 'function' as const,
+            function: {
+              name: t.name,
+              description: t.description,
+              parameters: t.parameters,
+            },
+          }))
+        : undefined;
+
     let fullText = '';
+    const toolBuilders = new Map<
+      number,
+      { id: string; name: string; argsJson: string }
+    >();
+
     try {
       const stream = await client.chat.completions.create(
         {
           model,
-          messages: messages.map((m) => ({ role: m.role, content: m.content })),
+          messages: mappedMessages,
+          ...(openAiTools ? { tools: openAiTools, tool_choice: 'auto' } : {}),
           stream: true,
         },
         { signal }
@@ -93,12 +144,56 @@ export class OpenAICompatibleProvider implements LLMProvider {
         if (signal?.aborted) {
           break;
         }
-        const token = chunk.choices[0]?.delta?.content ?? '';
+        const delta = chunk.choices[0]?.delta;
+        const token = delta?.content ?? '';
         if (token) {
           fullText += token;
           callbacks.onToken(token);
         }
+        if (Array.isArray(delta?.tool_calls)) {
+          for (const tcDelta of delta.tool_calls) {
+            const idx = tcDelta.index;
+            const existing = toolBuilders.get(idx) ?? {
+              id: tcDelta.id ?? `openai-tc-${idx}`,
+              name: tcDelta.function?.name ?? '',
+              argsJson: '',
+            };
+            if (tcDelta.id) {
+              existing.id = tcDelta.id;
+            }
+            if (tcDelta.function?.name) {
+              existing.name = tcDelta.function.name;
+            }
+            if (tcDelta.function?.arguments) {
+              existing.argsJson += tcDelta.function.arguments;
+            }
+            toolBuilders.set(idx, existing);
+          }
+        }
       }
+
+      if (toolBuilders.size > 0) {
+        const parsedCalls: ToolCall[] = [];
+        for (const builder of toolBuilders.values()) {
+          let args: Record<string, unknown> = {};
+          try {
+            args = builder.argsJson ? JSON.parse(builder.argsJson) : {};
+          } catch {
+            args = {};
+          }
+          if (builder.name) {
+            parsedCalls.push({
+              id: builder.id,
+              name: builder.name,
+              arguments: args,
+            });
+          }
+        }
+        if (parsedCalls.length > 0) {
+          callbacks.onToolCalls?.(parsedCalls);
+        }
+      }
+
       callbacks.onComplete(fullText);
     } catch (err) {
       if (signal?.aborted) {
@@ -144,7 +239,8 @@ export class AnthropicProvider implements LLMProvider {
     messages: ChatMessage[],
     model: string,
     callbacks: StreamCallbacks,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    tools?: ToolDefinition[]
   ): Promise<void> {
     const apiKey = await this.getApiKey();
     if (!apiKey) {
@@ -158,12 +254,50 @@ export class AnthropicProvider implements LLMProvider {
       .map((m) => m.content)
       .join('\n\n');
 
-    const conversation = messages
+    const conversation: Anthropic.MessageParam[] = messages
       .filter((m) => m.role !== 'system')
-      .map((m) => ({
-        role: m.role as 'user' | 'assistant',
-        content: m.content,
-      }));
+      .map((m) => {
+        if (m.role === 'tool') {
+          return {
+            role: 'user',
+            content: [
+              {
+                type: 'tool_result',
+                tool_use_id: m.toolCallId ?? '',
+                content: m.content,
+              },
+            ],
+          };
+        }
+        if (m.role === 'assistant' && m.toolCalls && m.toolCalls.length > 0) {
+          const blocks: Anthropic.ContentBlockParam[] = [];
+          if (m.content) {
+            blocks.push({ type: 'text', text: m.content });
+          }
+          for (const tc of m.toolCalls) {
+            blocks.push({
+              type: 'tool_use',
+              id: tc.id,
+              name: tc.name,
+              input: tc.arguments,
+            });
+          }
+          return { role: 'assistant', content: blocks };
+        }
+        return {
+          role: m.role as 'user' | 'assistant',
+          content: m.content,
+        };
+      });
+
+    const anthropicTools: Anthropic.Tool[] | undefined =
+      tools && tools.length > 0
+        ? tools.map((t) => ({
+            name: t.name,
+            description: t.description,
+            input_schema: t.parameters as Anthropic.Tool.InputSchema,
+          }))
+        : undefined;
 
     let fullText = '';
     try {
@@ -173,6 +307,7 @@ export class AnthropicProvider implements LLMProvider {
           max_tokens: 4096,
           system: systemPrompt || undefined,
           messages: conversation,
+          ...(anthropicTools ? { tools: anthropicTools } : {}),
         },
         { signal }
       );
@@ -189,6 +324,21 @@ export class AnthropicProvider implements LLMProvider {
           fullText += token;
           callbacks.onToken(token);
         }
+      }
+
+      const finalMsg = await stream.finalMessage();
+      const toolCalls: ToolCall[] = [];
+      for (const block of finalMsg.content) {
+        if (block.type === 'tool_use') {
+          toolCalls.push({
+            id: block.id,
+            name: block.name,
+            arguments: (block.input as Record<string, unknown>) ?? {},
+          });
+        }
+      }
+      if (toolCalls.length > 0) {
+        callbacks.onToolCalls?.(toolCalls);
       }
 
       callbacks.onComplete(fullText);
@@ -243,7 +393,8 @@ export class GeminiProvider implements LLMProvider {
     messages: ChatMessage[],
     model: string,
     callbacks: StreamCallbacks,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    tools?: ToolDefinition[]
   ): Promise<void> {
     const apiKey = await this.getApiKey();
     if (!apiKey) {
@@ -258,21 +409,73 @@ export class GeminiProvider implements LLMProvider {
       .join('\n\n');
 
     const nonSystem = messages.filter((m) => m.role !== 'system');
-    const lastMessage = nonSystem[nonSystem.length - 1];
-    const history = nonSystem.slice(0, -1).map((m) => ({
-      role: m.role === 'assistant' ? 'model' : 'user',
-      parts: [{ text: m.content }],
-    }));
+    const contents = nonSystem.map((m) => {
+      if (m.role === 'tool') {
+        return {
+          role: 'function',
+          parts: [
+            {
+              functionResponse: {
+                name: m.toolName ?? 'tool',
+                response: { result: m.content },
+              },
+            },
+          ],
+        };
+      }
+      if (m.role === 'assistant' && m.toolCalls && m.toolCalls.length > 0) {
+        const parts: Array<Record<string, unknown>> = [];
+        if (m.content) {
+          parts.push({ text: m.content });
+        }
+        for (const tc of m.toolCalls) {
+          parts.push({
+            functionCall: {
+              name: tc.name,
+              args: tc.arguments,
+            },
+          });
+        }
+        return { role: 'model', parts };
+      }
+      return {
+        role: m.role === 'assistant' ? 'model' : 'user',
+        parts: [{ text: m.content }],
+      };
+    });
+
+    const geminiTools =
+      tools && tools.length > 0
+        ? [
+            {
+              functionDeclarations: tools.map((t) => ({
+                name: t.name,
+                description: t.description,
+                parameters: {
+                  type: SchemaType.OBJECT,
+                  properties:
+                    ((t.parameters as { properties?: Record<string, unknown> })
+                      ?.properties as Record<string, never>) ?? {},
+                  required:
+                    (t.parameters as { required?: string[] })?.required ?? [],
+                },
+              })),
+            },
+          ]
+        : undefined;
 
     const generativeModel = genAI.getGenerativeModel({
       model,
       ...(systemInstruction ? { systemInstruction } : {}),
+      ...(geminiTools ? { tools: geminiTools } : {}),
     });
 
     let fullText = '';
+    const collectedCalls: ToolCall[] = [];
     try {
-      const chat = generativeModel.startChat({ history });
-      const result = await chat.sendMessageStream(lastMessage?.content ?? '');
+      const result = await generativeModel.generateContentStream({
+        contents: contents as never,
+      });
 
       for await (const chunk of result.stream) {
         if (signal?.aborted) {
@@ -283,8 +486,21 @@ export class GeminiProvider implements LLMProvider {
           fullText += token;
           callbacks.onToken(token);
         }
+        const fCalls = chunk.functionCalls?.();
+        if (fCalls && fCalls.length > 0) {
+          for (const fc of fCalls) {
+            collectedCalls.push({
+              id: `gemini-tc-${Date.now()}-${collectedCalls.length}`,
+              name: fc.name,
+              arguments: (fc.args as Record<string, unknown>) ?? {},
+            });
+          }
+        }
       }
 
+      if (collectedCalls.length > 0) {
+        callbacks.onToolCalls?.(collectedCalls);
+      }
       callbacks.onComplete(fullText);
     } catch (err) {
       if (signal?.aborted) {

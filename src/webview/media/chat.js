@@ -16,6 +16,8 @@
   const closeSessionsBtn = document.getElementById('closeSessionsBtn');
   const newSessionBtn = document.getElementById('newSessionBtn');
   const messagesEl = document.getElementById('messages');
+  const focusBanner = document.getElementById('focusBanner');
+  const focusText = document.getElementById('focusText');
   const contextChipsEl = document.getElementById('contextChips');
   const markedChipsEl = document.getElementById('markedChips');
   const promptInput = document.getElementById('promptInput');
@@ -480,6 +482,100 @@
           currentAssistantBody.appendChild(details);
         }
         currentAssistantBody = null;
+        break;
+      }
+      case 'focusStatus': {
+        if (msg.active && msg.text) {
+          focusText.textContent = msg.text;
+          focusBanner.classList.remove('hidden');
+        } else {
+          focusBanner.classList.add('hidden');
+        }
+        break;
+      }
+      case 'toolStart': {
+        clearEmptyState();
+        const details = document.createElement('details');
+        details.className = 'tool-card';
+        details.dataset.toolId = msg.id;
+
+        const summary = document.createElement('summary');
+        const label = document.createElement('span');
+        label.textContent = `⏳ ${msg.summary || msg.name}`;
+        const status = document.createElement('span');
+        status.className = 'action-detail';
+        status.textContent = 'Running...';
+
+        summary.appendChild(label);
+        summary.appendChild(status);
+        details.appendChild(summary);
+        messagesEl.appendChild(details);
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+        break;
+      }
+      case 'toolEnd': {
+        const card = messagesEl.querySelector(`.tool-card[data-tool-id="${msg.id}"]`);
+        if (card) {
+          const summary = card.querySelector('summary');
+          if (summary) {
+            const spans = summary.querySelectorAll('span');
+            if (spans[0]) {
+              spans[0].textContent = `${msg.isError ? '✕' : '✓'} ${spans[0].textContent.replace(/^⏳\s*/, '')}`;
+            }
+            if (spans[1]) {
+              spans[1].textContent = `${msg.durationMs}ms`;
+            }
+          }
+          if (msg.outputPreview) {
+            const pre = document.createElement('pre');
+            pre.textContent = msg.outputPreview;
+            card.appendChild(pre);
+          }
+        }
+        break;
+      }
+      case 'approvalRequest': {
+        clearEmptyState();
+        const card = document.createElement('div');
+        card.className = 'approval-card';
+
+        const title = document.createElement('div');
+        title.style.fontWeight = '600';
+        title.style.fontSize = '12px';
+        title.textContent = msg.title || 'Approval Required';
+
+        const cmd = document.createElement('div');
+        cmd.className = 'approval-cmd';
+        cmd.textContent = msg.command;
+
+        const actions = document.createElement('div');
+        actions.className = 'approval-actions';
+
+        const approveBtn = document.createElement('button');
+        approveBtn.className = 'approve-btn';
+        approveBtn.textContent = 'Approve';
+
+        const denyBtn = document.createElement('button');
+        denyBtn.className = 'deny-btn';
+        denyBtn.textContent = 'Deny';
+
+        const resolve = (approved) => {
+          approveBtn.disabled = true;
+          denyBtn.disabled = true;
+          actions.innerHTML = `<span class="action-detail">${approved ? '✓ Approved' : '✕ Denied'}</span>`;
+          vscode.postMessage({ type: 'approvalResponse', id: msg.id, approved });
+        };
+
+        approveBtn.addEventListener('click', () => resolve(true));
+        denyBtn.addEventListener('click', () => resolve(false));
+
+        actions.appendChild(approveBtn);
+        actions.appendChild(denyBtn);
+        card.appendChild(title);
+        card.appendChild(cmd);
+        card.appendChild(actions);
+        messagesEl.appendChild(card);
+        messagesEl.scrollTop = messagesEl.scrollHeight;
         break;
       }
       case 'actionLog': {

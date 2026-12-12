@@ -1,6 +1,11 @@
 import * as vscode from 'vscode';
 import { CloudProviderId, ProviderId, SettingsManager } from '../config/settingsManager';
-import { ChatMessage, LLMProvider, StreamCallbacks } from './baseProvider';
+import {
+  ChatMessage,
+  LLMProvider,
+  StreamCallbacks,
+  ToolDefinition,
+} from './baseProvider';
 import {
   AnthropicProvider,
   GeminiProvider,
@@ -55,6 +60,7 @@ export class ProviderRouter {
       providerId?: ProviderId;
       model?: string;
       signal?: AbortSignal;
+      tools?: ToolDefinition[];
     }
   ): Promise<void> {
     const providerId = options?.providerId ?? this.settings.getActiveProvider();
@@ -66,6 +72,7 @@ export class ProviderRouter {
       model,
       {
         onToken: callbacks.onToken,
+        onToolCalls: callbacks.onToolCalls,
         onComplete: callbacks.onComplete,
         onError: (err) => {
           if (err instanceof OllamaOfflineError) {
@@ -76,7 +83,8 @@ export class ProviderRouter {
           callbacks.onError(err);
         },
       },
-      options?.signal
+      options?.signal,
+      options?.tools
     );
   }
 

@@ -1,5 +1,17 @@
 import * as vscode from 'vscode';
+import { AgentLoop } from './agent/agentLoop';
+import { ApprovalGate } from './agent/approvalGate';
+import { ToolRegistry } from './agent/toolRegistry';
+import { EditFileTool } from './agent/tools/editFileTool';
+import { ReadFileTool } from './agent/tools/readFileTool';
+import { RunCommandTool } from './agent/tools/runCommandTool';
+import { ListDirTool, SearchFilesTool } from './agent/tools/searchWorkspaceTool';
+import { FetchUrlTool, WebSearchTool } from './agent/tools/webSearchTool';
+import { WriteFileTool } from './agent/tools/writeFileTool';
 import { ProviderId, SettingsManager } from './config/settingsManager';
+import { ProjectRagPipeline } from './context/ragPipeline';
+import { TypedEventBus } from './core/eventBus';
+import { ExtensionLogger } from './core/logger';
 import {
   CodeGenerator,
   DIFF_SCHEME,
@@ -10,11 +22,24 @@ import {
   OmniCodeActionProvider,
 } from './features/debuggerAssistant';
 import { TestGenerator } from './features/testGenerator';
-import { ProjectRagPipeline } from './context/ragPipeline';
 import { ProviderRouter } from './providers/providerRouter';
 import { ChatViewProvider } from './webview/chatViewProvider';
 
 export function activate(context: vscode.ExtensionContext): void {
+  const logger = new ExtensionLogger('OmniCode AI');
+  const eventBus = new TypedEventBus();
+  const approvalGate = new ApprovalGate(eventBus);
+  const toolRegistry = new ToolRegistry();
+  toolRegistry.register(new ReadFileTool());
+  toolRegistry.register(new WriteFileTool());
+  toolRegistry.register(new EditFileTool());
+  toolRegistry.register(new ListDirTool());
+  toolRegistry.register(new SearchFilesTool());
+  toolRegistry.register(new RunCommandTool());
+  toolRegistry.register(new WebSearchTool());
+  toolRegistry.register(new FetchUrlTool());
+
+  const agentLoop = new AgentLoop(toolRegistry, eventBus, approvalGate);
   const settings = new SettingsManager(context);
   const router = new ProviderRouter(settings);
   const rag = new ProjectRagPipeline();
@@ -27,12 +52,18 @@ export function activate(context: vscode.ExtensionContext): void {
     router,
     codeGenerator,
     rag,
-    context.workspaceState
+    context.workspaceState,
+    eventBus,
+    approvalGate,
+    agentLoop,
+    logger
   );
   const debuggerAssistant = new DebuggerAssistant(chatProvider);
   const testGenerator = new TestGenerator(router);
 
   context.subscriptions.push(
+    logger,
+    eventBus,
     diffProvider,
     vscode.workspace.registerTextDocumentContentProvider(
       DIFF_SCHEME,

@@ -1,4 +1,10 @@
-import { ChatMessage, LLMProvider, StreamCallbacks } from './baseProvider';
+import {
+  ChatMessage,
+  LLMProvider,
+  StreamCallbacks,
+  ToolCall,
+  ToolDefinition,
+} from './baseProvider';
 
 export interface OllamaTagResponse {
   models?: Array<{
@@ -8,10 +14,18 @@ export interface OllamaTagResponse {
   }>;
 }
 
+export interface OllamaToolCall {
+  function?: {
+    name?: string;
+    arguments?: Record<string, unknown>;
+  };
+}
+
 export interface OllamaChatChunk {
   message?: {
     role?: string;
     content?: string;
+    tool_calls?: OllamaToolCall[];
   };
   done?: boolean;
   error?: string;
@@ -76,19 +90,48 @@ export class OllamaProvider implements LLMProvider {
     messages: ChatMessage[],
     model: string,
     callbacks: StreamCallbacks,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    tools?: ToolDefinition[]
   ): Promise<void> {
     const baseUrl = this.getBaseUrl();
+    const mappedMessages = messages.map((m) => {
+      if (m.role === 'tool') {
+        return { role: 'tool', content: m.content };
+      }
+      if (m.role === 'assistant' && m.toolCalls && m.toolCalls.length > 0) {
+        return {
+          role: 'assistant',
+          content: m.content,
+          tool_calls: m.toolCalls.map((tc) => ({
+            function: { name: tc.name, arguments: tc.arguments },
+          })),
+        };
+      }
+      return { role: m.role, content: m.content };
+    });
+
+    const payload: Record<string, unknown> = {
+      model,
+      messages: mappedMessages,
+      stream: true,
+    };
+    if (tools && tools.length > 0) {
+      payload.tools = tools.map((t) => ({
+        type: 'function',
+        function: {
+          name: t.name,
+          description: t.description,
+          parameters: t.parameters,
+        },
+      }));
+    }
+
     let res: Response;
     try {
       res = await this.fetchImpl(`${baseUrl}/api/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model,
-          messages,
-          stream: true,
-        }),
+        body: JSON.stringify(payload),
         signal,
       });
     } catch (err) {
@@ -120,6 +163,29 @@ export class OllamaProvider implements LLMProvider {
     const decoder = new TextDecoder('utf-8');
     let buffer = '';
     let fullText = '';
+    const collectedToolCalls: ToolCall[] = [];
+
+    const handleChunk = (chunk: OllamaChatChunk): void => {
+      if (chunk.error) {
+        throw new Error(chunk.error);
+      }
+      const token = chunk.message?.content ?? '';
+      if (token) {
+        fullText += token;
+        callbacks.onToken(token);
+      }
+      if (Array.isArray(chunk.message?.tool_calls)) {
+        for (const tc of chunk.message.tool_calls) {
+          if (tc.function?.name) {
+            collectedToolCalls.push({
+              id: `ollama-tc-${Date.now()}-${collectedToolCalls.length}`,
+              name: tc.function.name,
+              arguments: tc.function.arguments ?? {},
+            });
+          }
+        }
+      }
+    };
 
     try {
       while (true) {
@@ -143,30 +209,17 @@ export class OllamaProvider implements LLMProvider {
           if (!line) {
             continue;
           }
-          const chunk = JSON.parse(line) as OllamaChatChunk;
-          if (chunk.error) {
-            throw new Error(chunk.error);
-          }
-          const token = chunk.message?.content ?? '';
-          if (token) {
-            fullText += token;
-            callbacks.onToken(token);
-          }
+          handleChunk(JSON.parse(line) as OllamaChatChunk);
         }
       }
 
       if (buffer.trim()) {
-        const chunk = JSON.parse(buffer.trim()) as OllamaChatChunk;
-        if (chunk.error) {
-          throw new Error(chunk.error);
-        }
-        const token = chunk.message?.content ?? '';
-        if (token) {
-          fullText += token;
-          callbacks.onToken(token);
-        }
+        handleChunk(JSON.parse(buffer.trim()) as OllamaChatChunk);
       }
 
+      if (collectedToolCalls.length > 0) {
+        callbacks.onToolCalls?.(collectedToolCalls);
+      }
       callbacks.onComplete(fullText);
     } catch (err) {
       if (isAbortError(err) || signal?.aborted) {
