@@ -217,6 +217,14 @@ export class OllamaProvider implements LLMProvider {
         handleChunk(JSON.parse(buffer.trim()) as OllamaChatChunk);
       }
 
+      if (collectedToolCalls.length === 0 && tools && tools.length > 0) {
+        const fallbackCalls = extractFallbackToolCalls(
+          fullText,
+          new Set(tools.map((t) => t.name))
+        );
+        collectedToolCalls.push(...fallbackCalls);
+      }
+
       if (collectedToolCalls.length > 0) {
         callbacks.onToolCalls?.(collectedToolCalls);
       }
@@ -231,6 +239,42 @@ export class OllamaProvider implements LLMProvider {
       reader.releaseLock();
     }
   }
+}
+
+function extractFallbackToolCalls(
+  text: string,
+  allowedNames: Set<string>
+): ToolCall[] {
+  const calls: ToolCall[] = [];
+  const candidates: string[] = [];
+
+  const fenceRegex = /```(?:json)?\s*([\s\S]*?)```/gi;
+  let match: RegExpExecArray | null;
+  while ((match = fenceRegex.exec(text)) !== null) {
+    candidates.push(match[1].trim());
+  }
+  if (candidates.length === 0 && text.trim().startsWith('{')) {
+    candidates.push(text.trim());
+  }
+
+  for (const raw of candidates) {
+    try {
+      const parsed = JSON.parse(raw) as {
+        name?: string;
+        arguments?: Record<string, unknown>;
+      };
+      if (parsed.name && allowedNames.has(parsed.name)) {
+        calls.push({
+          id: `ollama-fb-${Date.now()}-${calls.length}`,
+          name: parsed.name,
+          arguments: parsed.arguments ?? {},
+        });
+      }
+    } catch {
+      // Ignore non-JSON blocks
+    }
+  }
+  return calls;
 }
 
 function isAbortError(err: unknown): boolean {

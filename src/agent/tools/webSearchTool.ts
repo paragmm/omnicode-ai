@@ -19,7 +19,7 @@ export class WebSearchTool implements AgentTool {
     },
   };
 
-  constructor(private readonly fetchImpl: typeof fetch = fetch) {}
+  constructor(private readonly fetchImpl: typeof fetch = fetch) { }
 
   async execute(
     args: Record<string, unknown>,
@@ -37,7 +37,33 @@ export class WebSearchTool implements AgentTool {
 
     const results: string[] = [];
 
-    // 1. StackOverflow Search API (zero-config, structured coding results)
+    // 1. Google News RSS (great for latest news & current events)
+    try {
+      const newsUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(
+        query
+      )}&hl=en-IN&gl=IN&ceid=IN:en`;
+      const newsRes = await this.fetchImpl(newsUrl, { signal: ctx.signal });
+      if (newsRes.ok) {
+        const xml = await newsRes.text();
+        const itemRegex =
+          /<item>[\s\S]*?<title>([\s\S]*?)<\/title>[\s\S]*?<link>([\s\S]*?)<\/link>(?:[\s\S]*?<pubDate>([\s\S]*?)<\/pubDate>)?/gi;
+        let match: RegExpExecArray | null;
+        let count = 0;
+        while ((match = itemRegex.exec(xml)) !== null && count < 4) {
+          const title = decodeHtml(match[1].replace(/<!\[CDATA\[|\]\]>/g, '').trim());
+          const link = match[2].trim();
+          const pubDate = match[3] ? ` (${match[3].trim()})` : '';
+          if (title && link) {
+            results.push(`[News] ${title}${pubDate}\n   URL: ${link}`);
+            count += 1;
+          }
+        }
+      }
+    } catch {
+      // Continue to other sources
+    }
+
+    // 2. StackOverflow Search API (zero-config, structured coding results)
     try {
       const soUrl = `https://api.stackexchange.com/2.3/search/advanced?order=desc&sort=relevance&q=${encodeURIComponent(
         query
@@ -55,8 +81,7 @@ export class WebSearchTool implements AgentTool {
         for (const item of (soData.items ?? []).slice(0, 4)) {
           if (item.title && item.link) {
             results.push(
-              `[StackOverflow] ${decodeHtml(item.title)} (score: ${
-                item.score ?? 0
+              `[StackOverflow] ${decodeHtml(item.title)} (score: ${item.score ?? 0
               }${item.is_answered ? ', answered' : ''})\n   URL: ${item.link}`
             );
           }
@@ -80,8 +105,7 @@ export class WebSearchTool implements AgentTool {
         };
         if (ddgData.AbstractText) {
           results.push(
-            `[Summary] ${ddgData.AbstractText}\n   URL: ${
-              ddgData.AbstractURL ?? ''
+            `[Summary] ${ddgData.AbstractText}\n   URL: ${ddgData.AbstractURL ?? ''
             }`
           );
         }
@@ -152,7 +176,7 @@ export class FetchUrlTool implements AgentTool {
     },
   };
 
-  constructor(private readonly fetchImpl: typeof fetch = fetch) {}
+  constructor(private readonly fetchImpl: typeof fetch = fetch) { }
 
   async execute(
     args: Record<string, unknown>,
