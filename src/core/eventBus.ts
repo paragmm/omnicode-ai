@@ -42,6 +42,22 @@ export interface ApprovalRequestEvent {
   command: string;
 }
 
+export interface StepItem {
+  title: string;
+  status: 'pending' | 'in_progress' | 'done' | 'failed';
+}
+
+export interface StepsUpdateEvent {
+  steps: StepItem[];
+}
+
+export interface ArtifactEvent {
+  sessionId: string;
+  name: string;
+  filePath: string;
+  requiresApproval: boolean;
+}
+
 export class TypedEventBus implements vscode.Disposable {
   private readonly onFocusEmitter = new vscode.EventEmitter<AgentFocusEvent>();
   private readonly onToolStartEmitter = new vscode.EventEmitter<ToolStartEvent>();
@@ -49,12 +65,16 @@ export class TypedEventBus implements vscode.Disposable {
   private readonly onActionLogEmitter = new vscode.EventEmitter<ActionLogEvent>();
   private readonly onApprovalRequestEmitter =
     new vscode.EventEmitter<ApprovalRequestEvent>();
+  private readonly onStepsEmitter = new vscode.EventEmitter<StepsUpdateEvent>();
+  private readonly onArtifactEmitter = new vscode.EventEmitter<ArtifactEvent>();
 
   readonly onFocus = this.onFocusEmitter.event;
   readonly onToolStart = this.onToolStartEmitter.event;
   readonly onToolEnd = this.onToolEndEmitter.event;
   readonly onActionLog = this.onActionLogEmitter.event;
   readonly onApprovalRequest = this.onApprovalRequestEmitter.event;
+  readonly onSteps = this.onStepsEmitter.event;
+  readonly onArtifact = this.onArtifactEmitter.event;
 
   emitFocus(event: AgentFocusEvent): void {
     this.onFocusEmitter.fire(event);
@@ -76,11 +96,21 @@ export class TypedEventBus implements vscode.Disposable {
     this.onApprovalRequestEmitter.fire(event);
   }
 
+  emitSteps(event: StepsUpdateEvent): void {
+    this.onStepsEmitter.fire(event);
+  }
+
+  emitArtifact(event: ArtifactEvent): void {
+    this.onArtifactEmitter.fire(event);
+  }
+
   dispose(): void {
     this.onFocusEmitter.dispose();
     this.onToolStartEmitter.dispose();
     this.onToolEndEmitter.dispose();
     this.onActionLogEmitter.dispose();
     this.onApprovalRequestEmitter.dispose();
+    this.onStepsEmitter.dispose();
+    this.onArtifactEmitter.dispose();
   }
 }

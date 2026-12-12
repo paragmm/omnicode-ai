@@ -1,3 +1,4 @@
+import { ArtifactManager } from '../artifacts/artifactManager';
 import { TypedEventBus } from '../core/eventBus';
 import {
   ChatMessage,
@@ -7,11 +8,30 @@ import {
 import { ApprovalGate } from './approvalGate';
 import { ToolContext, ToolRegistry } from './toolRegistry';
 
+export type AgentMode = 'planning' | 'fast' | 'ask';
+
+const READ_ONLY_TOOLS = new Set([
+  'read_file',
+  'list_dir',
+  'search_files',
+  'web_search',
+  'fetch_url',
+]);
+
+const PLANNING_TOOLS = new Set([
+  ...READ_ONLY_TOOLS,
+  'update_steps',
+  'write_artifact',
+]);
+
 export interface AgentRunOptions {
   provider: LLMProvider;
   model: string;
   messages: ChatMessage[];
   workspaceRoot: string;
+  mode?: AgentMode;
+  sessionId?: string;
+  artifactManager?: ArtifactManager;
   signal?: AbortSignal;
   maxIterations?: number;
   onToken: (token: string) => void;
@@ -32,12 +52,21 @@ export class AgentLoop {
 
   async run(options: AgentRunOptions): Promise<AgentRunResult> {
     const maxIterations = options.maxIterations ?? 15;
+    const mode = options.mode ?? 'fast';
     const workingMessages: ChatMessage[] = [...options.messages];
-    const toolDefs = this.registry.getDefinitions();
+    const allowedTools =
+      mode === 'ask'
+        ? READ_ONLY_TOOLS
+        : mode === 'planning'
+        ? PLANNING_TOOLS
+        : undefined;
+    const toolDefs = this.registry.getDefinitions(allowedTools);
     const toolCtx: ToolContext = {
       workspaceRoot: options.workspaceRoot,
       eventBus: this.eventBus,
       approvalGate: this.approvalGate,
+      sessionId: options.sessionId,
+      artifactManager: options.artifactManager,
       signal: options.signal,
     };
 

@@ -7,6 +7,7 @@ import { ReadFileTool } from './agent/tools/readFileTool';
 import { RunCommandTool } from './agent/tools/runCommandTool';
 import { ListDirTool, SearchFilesTool } from './agent/tools/searchWorkspaceTool';
 import { FetchUrlTool, WebSearchTool } from './agent/tools/webSearchTool';
+import { WriteArtifactTool, UpdateStepsTool } from './agent/tools/artifactTools';
 import { WriteFileTool } from './agent/tools/writeFileTool';
 import { ProviderId, SettingsManager } from './config/settingsManager';
 import { ProjectRagPipeline } from './context/ragPipeline';
@@ -38,6 +39,8 @@ export function activate(context: vscode.ExtensionContext): void {
   toolRegistry.register(new RunCommandTool());
   toolRegistry.register(new WebSearchTool());
   toolRegistry.register(new FetchUrlTool());
+  toolRegistry.register(new UpdateStepsTool());
+  toolRegistry.register(new WriteArtifactTool());
 
   const agentLoop = new AgentLoop(toolRegistry, eventBus, approvalGate);
   const settings = new SettingsManager(context);

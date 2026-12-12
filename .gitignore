@@ -13,6 +13,9 @@ out/
 .vscode-test/
 coverage/
 
+# OmniCode runtime artifacts & RAG index
+.omnicode/
+
 # Environment & secrets
 .env
 .env.*

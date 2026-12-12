@@ -1,3 +1,4 @@
+import { ArtifactManager } from '../artifacts/artifactManager';
 import { TypedEventBus } from '../core/eventBus';
 import { ToolCall, ToolDefinition, ToolResult } from '../providers/baseProvider';
 import { ApprovalGate } from './approvalGate';
@@ -6,6 +7,8 @@ export interface ToolContext {
   workspaceRoot: string;
   eventBus: TypedEventBus;
   approvalGate: ApprovalGate;
+  sessionId?: string;
+  artifactManager?: ArtifactManager;
   signal?: AbortSignal;
 }
 
@@ -21,8 +24,12 @@ export class ToolRegistry {
     this.tools.set(tool.definition.name, tool);
   }
 
-  getDefinitions(): ToolDefinition[] {
-    return Array.from(this.tools.values()).map((t) => t.definition);
+  getDefinitions(allowedNames?: ReadonlySet<string>): ToolDefinition[] {
+    const all = Array.from(this.tools.values()).map((t) => t.definition);
+    if (!allowedNames) {
+      return all;
+    }
+    return all.filter((d) => allowedNames.has(d.name));
   }
 
   async execute(toolCall: ToolCall, ctx: ToolContext): Promise<ToolResult> {

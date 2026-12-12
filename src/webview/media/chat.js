@@ -3,6 +3,7 @@
   const vscode = acquireVsCodeApi();
 
   const providerSelect = document.getElementById('providerSelect');
+  const modeSelect = document.getElementById('modeSelect');
   const modelSelect = document.getElementById('modelSelect');
   const refreshModelsBtn = document.getElementById('refreshModelsBtn');
   const apiKeysBtn = document.getElementById('apiKeysBtn');
@@ -18,6 +19,9 @@
   const messagesEl = document.getElementById('messages');
   const focusBanner = document.getElementById('focusBanner');
   const focusText = document.getElementById('focusText');
+  const stepsPanel = document.getElementById('stepsPanel');
+  const stepsSummary = document.getElementById('stepsSummary');
+  const stepsList = document.getElementById('stepsList');
   const contextChipsEl = document.getElementById('contextChips');
   const markedChipsEl = document.getElementById('markedChips');
   const promptInput = document.getElementById('promptInput');
@@ -226,6 +230,10 @@
 
   providerSelect.addEventListener('change', () => {
     vscode.postMessage({ type: 'changeProvider', provider: providerSelect.value });
+  });
+
+  modeSelect.addEventListener('change', () => {
+    vscode.postMessage({ type: 'changeMode', mode: modeSelect.value });
   });
 
   modelSelect.addEventListener('change', () => {
@@ -573,6 +581,69 @@
         actions.appendChild(denyBtn);
         card.appendChild(title);
         card.appendChild(cmd);
+        card.appendChild(actions);
+        messagesEl.appendChild(card);
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+        break;
+      }
+      case 'stepsUpdate': {
+        const steps = msg.steps || [];
+        if (steps.length === 0) {
+          stepsPanel.classList.add('hidden');
+          break;
+        }
+        stepsPanel.classList.remove('hidden');
+        const doneCount = steps.filter((s) => s.status === 'done').length;
+        stepsSummary.textContent = `Task Progress (${doneCount}/${steps.length})`;
+        stepsList.innerHTML = '';
+        const iconMap = {
+          pending: '○',
+          in_progress: '◉',
+          done: '✓',
+          failed: '✕',
+        };
+        for (const s of steps) {
+          const row = document.createElement('div');
+          row.className = `step-row step-${s.status}`;
+          row.textContent = `${iconMap[s.status] || '○'} ${s.title}`;
+          stepsList.appendChild(row);
+        }
+        break;
+      }
+      case 'artifactCard': {
+        clearEmptyState();
+        const card = document.createElement('div');
+        card.className = 'artifact-card';
+
+        const title = document.createElement('span');
+        title.className = 'artifact-title';
+        title.textContent = `📄 ${msg.name}`;
+
+        const actions = document.createElement('div');
+        actions.className = 'artifact-actions';
+
+        const openBtn = document.createElement('button');
+        openBtn.className = 'deny-btn';
+        openBtn.textContent = 'Open';
+        openBtn.addEventListener('click', () => {
+          vscode.postMessage({ type: 'openArtifact', filePath: msg.filePath });
+        });
+        actions.appendChild(openBtn);
+
+        if (msg.requiresApproval) {
+          const proceedBtn = document.createElement('button');
+          proceedBtn.className = 'approve-btn';
+          proceedBtn.textContent = 'Proceed';
+          proceedBtn.addEventListener('click', () => {
+            proceedBtn.disabled = true;
+            proceedBtn.textContent = 'Proceeding...';
+            modeSelect.value = 'fast';
+            vscode.postMessage({ type: 'approvePlan' });
+          });
+          actions.appendChild(proceedBtn);
+        }
+
+        card.appendChild(title);
         card.appendChild(actions);
         messagesEl.appendChild(card);
         messagesEl.scrollTop = messagesEl.scrollHeight;

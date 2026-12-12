@@ -1,7 +1,8 @@
 import * as crypto from 'crypto';
 import * as vscode from 'vscode';
-import { AgentLoop } from '../agent/agentLoop';
+import { AgentLoop, AgentMode } from '../agent/agentLoop';
 import { ApprovalGate } from '../agent/approvalGate';
+import { ArtifactManager } from '../artifacts/artifactManager';
 import { ProviderId, SettingsManager } from '../config/settingsManager';
 import {
   formatDiagnosticsForPrompt,
@@ -48,6 +49,7 @@ export class ChatViewProvider
   private activeSessionId: string;
   private history: ChatMessage[] = [];
   private markedSections: MarkedSection[] = [];
+  private activeMode: AgentMode = 'fast';
   private activeAbortController?: AbortController;
 
   constructor(
@@ -148,6 +150,12 @@ export class ChatViewProvider
     this.eventBus.onApprovalRequest((ev) => {
       void this.view?.webview.postMessage({ type: 'approvalRequest', ...ev });
     });
+    this.eventBus.onSteps((ev) => {
+      void this.view?.webview.postMessage({ type: 'stepsUpdate', ...ev });
+    });
+    this.eventBus.onArtifact((ev) => {
+      void this.view?.webview.postMessage({ type: 'artifactCard', ...ev });
+    });
 
     webviewView.webview.onDidReceiveMessage(async (msg) => {
       switch (msg.type) {
@@ -230,6 +238,31 @@ export class ChatViewProvider
           this.approvalGate.resolveApproval(
             msg.id as string,
             Boolean(msg.approved)
+          );
+          break;
+        }
+        case 'changeMode': {
+          const m = msg.mode as AgentMode;
+          if (m === 'planning' || m === 'fast' || m === 'ask') {
+            this.activeMode = m;
+          }
+          break;
+        }
+        case 'openArtifact': {
+          const filePath = msg.filePath as string;
+          if (filePath) {
+            const doc = await vscode.workspace.openTextDocument(
+              vscode.Uri.file(filePath)
+            );
+            await vscode.window.showTextDocument(doc, { preview: false });
+          }
+          break;
+        }
+        case 'approvePlan': {
+          await this.handleUserPrompt(
+            'The implementation plan is approved. Proceed to execute it step by step and update the task checklist.',
+            undefined,
+            'fast'
           );
           break;
         }
@@ -468,7 +501,8 @@ export class ChatViewProvider
 
   private async handleUserPrompt(
     prompt: string,
-    customSystemPrompt?: string
+    customSystemPrompt?: string,
+    modeOverride?: AgentMode
   ): Promise<void> {
     if (!this.view) {
       return;
@@ -537,12 +571,20 @@ export class ChatViewProvider
       }
     }
 
+    const effectiveMode = modeOverride ?? this.activeMode;
+    const modeInstruction =
+      effectiveMode === 'planning'
+        ? 'MODE: PLANNING. Research the codebase using read-only tools, create `implementation_plan.md` using `write_artifact` and `update_steps`, then STOP and ask the user to click Proceed.'
+        : effectiveMode === 'ask'
+        ? 'MODE: ASK (Read-only). Answer questions using read-only tools without modifying files or running commands.'
+        : 'MODE: FAST. Inspect, edit, and verify changes directly.';
+
     const systemContent =
       customSystemPrompt ??
       [
         'You are OmniCode AI, an autonomous coding agent inside VS Code.',
-        'You have tools to read files (`read_file`), list/search the workspace (`list_dir`, `search_files`), edit or create files (`edit_file`, `write_file`), search the internet (`web_search`, `fetch_url`), and run terminal commands (`run_command`).',
-        'Use tools to inspect existing files before modifying them, verify changes, and research up-to-date docs online when needed.',
+        modeInstruction,
+        'You have tools to read files (`read_file`), list/search the workspace (`list_dir`, `search_files`), edit or create files (`edit_file`, `write_file`), search the internet (`web_search`, `fetch_url`), manage steps/artifacts (`update_steps`, `write_artifact`), and run terminal commands (`run_command`).',
         'If you output code blocks directly without using tools, use `### path/to/file.ext` followed by a fenced code block.',
       ].join(' ');
 
@@ -570,11 +612,15 @@ export class ChatViewProvider
     const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
     if (!customSystemPrompt && workspaceRoot) {
       try {
+        const artifactManager = new ArtifactManager(workspaceRoot);
         const result = await this.agentLoop.run({
           provider: this.router.getProvider(),
           model: this.settings.getDefaultModel(),
           messages,
           workspaceRoot,
+          mode: effectiveMode,
+          sessionId: this.activeSessionId,
+          artifactManager,
           signal: controller.signal,
           onToken: (token) => {
             void this.view?.webview.postMessage({ type: 'streamToken', token });
@@ -821,6 +867,11 @@ export class ChatViewProvider
     <span id="focusText">Thinking...</span>
   </div>
 
+  <details id="stepsPanel" class="steps-panel hidden">
+    <summary id="stepsSummary">Task Progress</summary>
+    <div id="stepsList" class="steps-list"></div>
+  </details>
+
   <div id="messages" class="messages">
     <div class="empty-state">
       <strong>OmniCode AI</strong><br />
@@ -836,6 +887,11 @@ export class ChatViewProvider
       <div class="composer-footer">
         <div class="composer-tools">
           <button id="attachBtn" class="tool-btn" title="Attach File or Folder (+)">+</button>
+          <select id="modeSelect" title="Agent Mode">
+            <option value="fast">Fast</option>
+            <option value="planning">Planning</option>
+            <option value="ask">Ask</option>
+          </select>
           <select id="providerSelect" title="AI Provider">
             <option value="ollama">Ollama</option>
             <option value="openai">OpenAI</option>
