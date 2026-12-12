@@ -16,8 +16,7 @@ import { ChatMessage } from '../providers/baseProvider';
 import { ProviderRouter } from '../providers/providerRouter';
 
 export class ChatViewProvider
-  implements vscode.WebviewViewProvider, ChatPromptTarget
-{
+  implements vscode.WebviewViewProvider, ChatPromptTarget {
   public static readonly viewType = 'omnicode.chatView';
 
   private view?: vscode.WebviewView;
@@ -29,7 +28,7 @@ export class ChatViewProvider
     private readonly settings: SettingsManager,
     private readonly router: ProviderRouter,
     private readonly codeGenerator: CodeGenerator
-  ) {}
+  ) { }
 
   resolveWebviewView(webviewView: vscode.WebviewView): void {
     this.view = webviewView;
@@ -183,7 +182,11 @@ export class ChatViewProvider
 
     const systemContent =
       customSystemPrompt ??
-      'You are OmniCode AI, a coding assistant inside VS Code. When asked to create or generate a file, output a heading with the relative file path like `### path/to/file.ext` immediately followed by a fenced code block containing the complete file contents.';
+    [
+      'You are OmniCode AI, a coding assistant inside VS Code.',
+      'When asked to create or generate a new file, output a heading with the relative file path like `### path/to/file.ext` followed by a fenced code block containing the complete file contents.',
+      'When asked to update, modify, or add a section to an existing file (such as the active file), you MUST preserve all existing code, layout, and styles—only modify or insert the requested part, and output the updated file under `### path/to/file.ext` followed by a fenced code block.',
+    ].join(' ');
 
     const enrichedUserMessage =
       contextSections.length > 0 && !customSystemPrompt
@@ -292,7 +295,7 @@ export class ChatViewProvider
     }
 
     const fileBlockRegex =
-      /###\s*`?([a-zA-Z0-9_./-]+\.[a-zA-Z0-9]+)`?\s*[\r\n]+```[a-zA-Z0-9_-]*(?:\r?\n|\s+)([\s\S]*?)```/g;
+    /###\s*`?([a-zA-Z0-9_./-]+\.[a-zA-Z0-9]+)`?\s*[\r\n\s]+```[a-zA-Z0-9_-]*(?:\r?\n|\s+)([\s\S]*?)```/g;
 
     let match: RegExpExecArray | null;
     while ((match = fileBlockRegex.exec(fullText)) !== null) {
@@ -326,10 +329,10 @@ export class ChatViewProvider
       errors.length === 0 && warnings.length === 0
         ? `Created \`${relativePath}\` — checked: 0 errors, 0 warnings.`
         : `Created \`${relativePath}\` — checked: ${errors.length} error(s), ${warnings.length} warning(s).\n` +
-          diags
-            .slice(0, 5)
-            .map((d) => `- Line ${d.line}: ${d.message}`)
-            .join('\n');
+        diags
+          .slice(0, 5)
+          .map((d) => `- Line ${d.line}: ${d.message}`)
+          .join('\n');
 
     await this.view?.webview.postMessage({
       type: 'userMessage',
