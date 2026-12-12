@@ -14,7 +14,7 @@ import {
 } from '../context/editorContext';
 import { ProjectRagPipeline } from '../context/ragPipeline';
 import { SkillsManager } from '../context/skillsManager';
-import { getWorkspaceContextForPrompt } from '../context/workspaceContext';
+import { getWorkspaceFileTree, getWorkspaceContextForPrompt } from '../context/workspaceContext';
 import { TypedEventBus } from '../core/eventBus';
 import { ExtensionLogger } from '../core/logger';
 import { ChangeStagingManager } from '../features/changeStagingManager';
@@ -183,6 +183,12 @@ export class ChatViewProvider
             type: 'loadSessionMessages',
             messages: this.history,
           });
+          void getWorkspaceFileTree().then((files) => {
+            void this.view?.webview.postMessage({
+              type: 'workspaceFilesList',
+              files,
+            });
+          });
           break;
         case 'newSession': {
           const next = this.createEmptySession();
@@ -229,6 +235,12 @@ export class ChatViewProvider
           void this.view?.webview.postMessage({
             type: 'loadSessionMessages',
             messages: this.history,
+          });
+          void getWorkspaceFileTree().then((files) => {
+            void this.view?.webview.postMessage({
+              type: 'workspaceFilesList',
+              files,
+            });
           });
           break;
         }
@@ -310,6 +322,24 @@ export class ChatViewProvider
               vscode.Uri.joinPath(root, rel)
             );
             await vscode.window.showTextDocument(doc, { preview: true });
+          }
+          break;
+        }
+        case 'listWorkspaceFiles': {
+          const files = await getWorkspaceFileTree();
+          void this.view?.webview.postMessage({
+            type: 'workspaceFilesList',
+            files,
+          });
+          break;
+        }
+        case 'attachRelativeFile': {
+          const root = vscode.workspace.workspaceFolders?.[0]?.uri;
+          const rel = String(msg.file ?? '').trim();
+          if (root && rel) {
+            await this.handleDroppedResources([
+              vscode.Uri.joinPath(root, rel).toString(),
+            ]);
           }
           break;
         }

@@ -44,6 +44,7 @@
   let currentFileName = '';
   let currentErrorCount = 0;
   let markedSections = [];
+  let workspaceFiles = [];
 
   function renderChips() {
     contextChipsEl.innerHTML = '';
@@ -270,6 +271,36 @@
         return;
       }
     }
+
+    const atMatch = val.match(/(?:^|\s)@([^\s]*)$/);
+    if (atMatch) {
+      const needle = atMatch[1].toLowerCase();
+      if (workspaceFiles.length === 0) {
+        vscode.postMessage({ type: 'listWorkspaceFiles' });
+      }
+      const fileMatches = workspaceFiles
+        .filter((f) => f.toLowerCase().includes(needle))
+        .slice(0, 8);
+      if (fileMatches.length > 0) {
+        slashMenu.innerHTML = '';
+        for (const f of fileMatches) {
+          const item = document.createElement('div');
+          item.className = 'slash-item';
+          item.innerHTML = `<span class="slash-cmd">📄 ${f}</span>`;
+          item.addEventListener('click', () => {
+            // Remove the @needle typed text and attach the file as an inline badge
+            const raw = (promptInput.innerText || promptInput.textContent || '');
+            promptInput.textContent = raw.replace(/@[^\s]*$/, '');
+            slashMenu.classList.add('hidden');
+            vscode.postMessage({ type: 'attachRelativeFile', file: f });
+          });
+          slashMenu.appendChild(item);
+        }
+        slashMenu.classList.remove('hidden');
+        return;
+      }
+    }
+
     slashMenu.classList.add('hidden');
   });
 
@@ -353,7 +384,19 @@
             const parsed = JSON.parse(rawJson);
             if (Array.isArray(parsed)) {
               for (const u of parsed) {
-                if (typeof u === 'string') uris.push(u);
+                if (typeof u === 'string') {
+                  uris.push(u);
+                } else if (u && typeof u === 'object') {
+                  const candidate =
+                    u.resource?.external ||
+                    u.resource?.path ||
+                    u.resource?.fsPath ||
+                    u.fsPath ||
+                    u.path;
+                  if (typeof candidate === 'string') {
+                    uris.push(candidate);
+                  }
+                }
               }
             }
           } catch {
@@ -489,6 +532,10 @@
       }
       case 'focusInput': {
         promptInput.focus();
+        break;
+      }
+      case 'workspaceFilesList': {
+        workspaceFiles = msg.files || [];
         break;
       }
       case 'insertPromptRef': {
