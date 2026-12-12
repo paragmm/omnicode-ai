@@ -6,7 +6,7 @@ export class WebSearchTool implements AgentTool {
   readonly definition = {
     name: 'web_search',
     description:
-      'Search the internet for documentation, API references, or error solutions.',
+      'Search the internet for documentation, programming solutions, and technical references.',
     parameters: {
       type: 'object',
       properties: {
@@ -18,6 +18,8 @@ export class WebSearchTool implements AgentTool {
       required: ['query'],
     },
   };
+
+  constructor(private readonly fetchImpl: typeof fetch = fetch) { }
 
   async execute(
     args: Record<string, unknown>,
@@ -33,43 +35,90 @@ export class WebSearchTool implements AgentTool {
       active: true,
     });
 
-    const url = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
-    const res = await fetch(url, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 OmniCodeAI/0.0.1',
-      },
-      signal: ctx.signal,
-    });
-
-    if (!res.ok) {
-      throw new Error(`Web search failed with status ${res.status}`);
-    }
-
-    const html = await res.text();
     const results: string[] = [];
-    const linkRegex =
-      /<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
-    const snippetRegex =
-      /<a[^>]*class="result__snippet"[^>]*>([\s\S]*?)<\/a>/gi;
 
-    const links: Array<{ url: string; title: string }> = [];
-    let match: RegExpExecArray | null;
-    while ((match = linkRegex.exec(html)) !== null && links.length < 6) {
-      links.push({
-        url: decodeHtml(match[1]),
-        title: stripTags(match[2]),
-      });
+    // 1. StackOverflow Search API (zero-config, structured coding results)
+    try {
+      const soUrl = `https://api.stackexchange.com/2.3/search/advanced?order=desc&sort=relevance&q=${encodeURIComponent(
+        query
+      )}&site=stackoverflow`;
+      const soRes = await this.fetchImpl(soUrl, { signal: ctx.signal });
+      if (soRes.ok) {
+        const soData = (await soRes.json()) as {
+          items?: Array<{
+            title?: string;
+            link?: string;
+            is_answered?: boolean;
+            score?: number;
+          }>;
+        };
+        for (const item of (soData.items ?? []).slice(0, 4)) {
+          if (item.title && item.link) {
+            results.push(
+              `[StackOverflow] ${decodeHtml(item.title)} (score: ${item.score ?? 0
+              }${item.is_answered ? ', answered' : ''})\n   URL: ${item.link}`
+            );
+          }
+        }
+      }
+    } catch {
+      // Continue to fallback sources
     }
 
-    const snippets: string[] = [];
-    while ((match = snippetRegex.exec(html)) !== null && snippets.length < 6) {
-      snippets.push(stripTags(match[1]));
+    // 2. DuckDuckGo Instant Answer JSON API
+    try {
+      const ddgUrl = `https://api.duckduckgo.com/?q=${encodeURIComponent(
+        query
+      )}&format=json&no_html=1&skip_disambig=1`;
+      const ddgRes = await this.fetchImpl(ddgUrl, { signal: ctx.signal });
+      if (ddgRes.ok) {
+        const ddgData = (await ddgRes.json()) as {
+          AbstractText?: string;
+          AbstractURL?: string;
+          RelatedTopics?: Array<{ Text?: string; FirstURL?: string }>;
+        };
+        if (ddgData.AbstractText) {
+          results.push(
+            `[Summary] ${ddgData.AbstractText}\n   URL: ${ddgData.AbstractURL ?? ''
+            }`
+          );
+        }
+        for (const topic of (ddgData.RelatedTopics ?? []).slice(0, 2)) {
+          if (topic.Text && topic.FirstURL) {
+            results.push(`[Topic] ${topic.Text}\n   URL: ${topic.FirstURL}`);
+          }
+        }
+      }
+    } catch {
+      // Continue to Wikipedia fallback
     }
 
-    for (let i = 0; i < links.length; i++) {
-      results.push(
-        `${i + 1}. ${links[i].title}\n   URL: ${links[i].url}\n   ${snippets[i] ?? ''}`
-      );
+    // 3. Wikipedia Search API fallback when results are sparse
+    if (results.length < 2) {
+      try {
+        const wikiUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
+          query
+        )}&format=json&srlimit=3`;
+        const wikiRes = await this.fetchImpl(wikiUrl, { signal: ctx.signal });
+        if (wikiRes.ok) {
+          const wikiData = (await wikiRes.json()) as {
+            query?: {
+              search?: Array<{ title?: string; snippet?: string }>;
+            };
+          };
+          for (const item of wikiData.query?.search ?? []) {
+            if (item.title) {
+              results.push(
+                `[Wikipedia] ${item.title}\n   URL: https://en.wikipedia.org/wiki/${encodeURIComponent(
+                  item.title.replace(/ /g, '_')
+                )}\n   ${stripTags(item.snippet ?? '')}`
+              );
+            }
+          }
+        }
+      } catch {
+        // Ignore network errors
+      }
     }
 
     ctx.eventBus.emitActionLog({
@@ -101,6 +150,8 @@ export class FetchUrlTool implements AgentTool {
     },
   };
 
+  constructor(private readonly fetchImpl: typeof fetch = fetch) { }
+
   async execute(
     args: Record<string, unknown>,
     ctx: ToolContext
@@ -115,7 +166,7 @@ export class FetchUrlTool implements AgentTool {
       active: true,
     });
 
-    const res = await fetch(targetUrl, {
+    const res = await this.fetchImpl(targetUrl, {
       headers: {
         'User-Agent': 'Mozilla/5.0 OmniCodeAI/0.0.1',
       },
