@@ -40,7 +40,7 @@ interface SerializedRagIndex {
 
 const SOURCE_GLOB = '**/*.{ts,tsx,js,jsx,py,html,css,scss,json,md,go,java,rs}';
 const EXCLUDE_GLOB =
-  '**/{node_modules,dist,out,.git,.vscode-test,coverage,.omnicode}/**';
+  '**/{node_modules,dist,out,build,target,.next,.venv,venv,vendor,__pycache__,.git,.vscode-test,coverage,.omnicode}/**';
 const MAX_INDEX_FILES = 120;
 const CHUNK_LINES = 60;
 const CHUNK_OVERLAP = 10;
@@ -205,11 +205,6 @@ export class ProjectRagPipeline {
 
         changed = true;
         const fileChunks = chunkText(rel, text);
-        if (this.embedder) {
-          for (const ch of fileChunks) {
-            ch.embedding = await this.embedder.embed(ch.content);
-          }
-        }
         nextChunks.push(...fileChunks);
       } catch {
         // Ignore unreadable files

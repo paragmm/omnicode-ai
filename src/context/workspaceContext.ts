@@ -3,10 +3,11 @@ import * as vscode from 'vscode';
 import { formatDiagnosticsForPrompt, getDocumentDiagnostics } from './diagnosticsReader';
 import { EditorContextSnapshot } from './editorContext';
 
-const EXCLUDE_GLOB = '**/{node_modules,dist,out,.git,.vscode-test,coverage}/**';
-const MAX_TREE_FILES = 80;
-const MAX_REFERENCED_FILES = 4;
-const MAX_FILE_CHARS = 4000;
+const EXCLUDE_GLOB =
+  '**/{node_modules,dist,out,build,target,.next,.venv,venv,vendor,__pycache__,.git,.vscode-test,coverage,.omnicode}/**';
+const MAX_TREE_FILES = 40;
+const MAX_REFERENCED_FILES = 3;
+const MAX_FILE_CHARS = 2500;
 
 export async function getWorkspaceFileTree(): Promise<string[]> {
   const folders = vscode.workspace.workspaceFolders;

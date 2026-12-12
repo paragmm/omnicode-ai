@@ -665,10 +665,8 @@ export class ChatViewProvider
 
     if (!customSystemPrompt) {
       if (this.rag.stats.files === 0) {
-        const { files } = await this.rag.indexWorkspace();
-        if (files > 0) {
-          this.postActionLog('Read', `${files} workspace files`, 'RAG indexed');
-        }
+        // Index in background so large projects never block the chat response
+        void this.rag.indexWorkspace();
       }
 
       const ragChunks = await this.rag.retrieveHybrid(prompt, 4);
@@ -748,9 +746,16 @@ export class ChatViewProvider
         .filter(Boolean)
         .join(' ');
 
+    const MAX_CONTEXT_CHARS = 8000;
+    const rawContext = contextSections.join('\n\n');
+    const boundedContext =
+      rawContext.length > MAX_CONTEXT_CHARS
+        ? `${rawContext.slice(0, MAX_CONTEXT_CHARS)}\n... [context truncated for speed]`
+        : rawContext;
+
     const enrichedUserMessage =
-      contextSections.length > 0 && !customSystemPrompt
-        ? `${prompt}\n\n---\nActive Editor Context:\n${contextSections.join('\n\n')}`
+      boundedContext.length > 0 && !customSystemPrompt
+        ? `${prompt}\n\n---\nActive Editor Context:\n${boundedContext}`
         : prompt;
 
     this.history.push({ role: 'user', content: enrichedUserMessage });
@@ -766,7 +771,7 @@ export class ChatViewProvider
 
     const messages: ChatMessage[] = [
       { role: 'system', content: systemContent },
-      ...this.history.slice(-10),
+      ...this.history.slice(-6),
     ];
 
     const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
