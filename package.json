@@ -1,0 +1,174 @@
+{
+  "name": "omnicode-ai",
+  "displayName": "OmniCode AI",
+  "description": "Local Ollama and Cloud AI coding assistant for code generation, intelligent debugging, and automated unit testing.",
+  "version": "0.0.1",
+  "publisher": "omnicode",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other",
+    "Programming Languages"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "omnicode-sidebar",
+          "title": "OmniCode AI",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "omnicode-sidebar": [
+        {
+          "type": "webview",
+          "id": "omnicode.chatView",
+          "name": "OmniCode Chat"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "omnicode.openChat",
+        "title": "Open AI Assistant Sidebar",
+        "category": "OmniCode AI"
+      },
+      {
+        "command": "omnicode.generateCode",
+        "title": "Generate Code",
+        "category": "OmniCode AI"
+      },
+      {
+        "command": "omnicode.debugSelection",
+        "title": "Explain & Debug",
+        "category": "OmniCode AI"
+      },
+      {
+        "command": "omnicode.generateTests",
+        "title": "Generate Unit Tests",
+        "category": "OmniCode AI"
+      },
+      {
+        "command": "omnicode.selectModel",
+        "title": "Select AI Model",
+        "category": "OmniCode AI"
+      },
+      {
+        "command": "omnicode.configureApiKey",
+        "title": "Configure Provider API Key",
+        "category": "OmniCode AI"
+      },
+      {
+        "command": "omnicode.acceptDiff",
+        "title": "Accept Suggested Changes",
+        "category": "OmniCode AI",
+        "icon": "$(check)"
+      },
+      {
+        "command": "omnicode.rejectDiff",
+        "title": "Discard Suggested Changes",
+        "category": "OmniCode AI",
+        "icon": "$(close)"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "omnicode.generateCode",
+        "key": "ctrl+shift+i",
+        "mac": "cmd+shift+i",
+        "when": "editorTextFocus"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "omnicode.generateCode",
+          "group": "omnicode@1",
+          "when": "editorTextFocus"
+        },
+        {
+          "command": "omnicode.debugSelection",
+          "group": "omnicode@2",
+          "when": "editorTextFocus"
+        },
+        {
+          "command": "omnicode.generateTests",
+          "group": "omnicode@3",
+          "when": "editorTextFocus"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "omnicode.acceptDiff",
+          "group": "navigation@1",
+          "when": "resourceScheme == omnicode-diff"
+        },
+        {
+          "command": "omnicode.rejectDiff",
+          "group": "navigation@2",
+          "when": "resourceScheme == omnicode-diff"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "OmniCode AI",
+      "properties": {
+        "omnicode.defaultProvider": {
+          "type": "string",
+          "enum": [
+            "ollama",
+            "openai",
+            "anthropic",
+            "gemini",
+            "openrouter"
+          ],
+          "default": "ollama",
+          "description": "Active AI provider for code generation, debugging, and test generation."
+        },
+        "omnicode.ollamaBaseUrl": {
+          "type": "string",
+          "default": "http://localhost:11434",
+          "description": "Base URL for the local Ollama server."
+        },
+        "omnicode.openaiBaseUrl": {
+          "type": "string",
+          "default": "https://api.openai.com/v1",
+          "description": "Base URL for OpenAI or OpenAI-compatible endpoints (e.g., Groq, Together, LM Studio)."
+        },
+        "omnicode.defaultModel": {
+          "type": "string",
+          "default": "qwen2.5-coder:7b",
+          "description": "Default model identifier for the active provider."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "node esbuild.js",
+    "watch": "node esbuild.js --watch",
+    "package": "node esbuild.js --production",
+    "check-types": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.39.0",
+    "@google/generative-ai": "^0.21.0",
+    "ollama": "^0.5.11",
+    "openai": "^4.77.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "^3.2.2",
+    "esbuild": "^0.24.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}

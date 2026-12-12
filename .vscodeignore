@@ -1,0 +1,12 @@
+.vscode/**
+.vscode-test/**
+.plans/**
+src/**
+!src/webview/media/**
+node_modules/**
+tsconfig.json
+esbuild.js
+vitest.config.ts
+**/*.map
+**/*.ts
+!dist/**
