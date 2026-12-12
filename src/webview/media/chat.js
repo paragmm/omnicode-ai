@@ -9,12 +9,49 @@
   const clearBtn = document.getElementById('clearBtn');
   const messagesEl = document.getElementById('messages');
   const contextChipsEl = document.getElementById('contextChips');
+  const markedChipsEl = document.getElementById('markedChips');
   const promptInput = document.getElementById('promptInput');
   const sendBtn = document.getElementById('sendBtn');
 
   let isStreaming = false;
   let currentAssistantBody = null;
   let currentAssistantBuffer = '';
+  let currentFileName = '';
+  let currentErrorCount = 0;
+  let markedSections = [];
+
+  function renderChips() {
+    contextChipsEl.innerHTML = '';
+    if (currentFileName) {
+      const fileChip = document.createElement('span');
+      fileChip.className = 'chip';
+      fileChip.textContent = currentFileName;
+      contextChipsEl.appendChild(fileChip);
+    }
+    if (currentErrorCount > 0) {
+      const errChip = document.createElement('span');
+      errChip.className = 'chip error-chip';
+      errChip.textContent = `${currentErrorCount} error${currentErrorCount === 1 ? '' : 's'}`;
+      contextChipsEl.appendChild(errChip);
+    }
+    markedChipsEl.innerHTML = '';
+    for (const sec of markedSections) {
+      const chip = document.createElement('span');
+      chip.className = 'chip marked-chip';
+      chip.textContent = sec.label;
+
+      const removeBtn = document.createElement('button');
+      removeBtn.className = 'chip-remove';
+      removeBtn.textContent = '×';
+      removeBtn.title = 'Remove marked section';
+      removeBtn.addEventListener('click', () => {
+        vscode.postMessage({ type: 'removeMarkedSection', id: sec.id });
+      });
+
+      chip.appendChild(removeBtn);
+      markedChipsEl.appendChild(chip);
+    }
+  }
 
   function setStreaming(active) {
     isStreaming = active;
@@ -204,19 +241,31 @@
         break;
       }
       case 'context': {
-        contextChipsEl.innerHTML = '';
-        if (msg.fileName) {
-          const fileChip = document.createElement('span');
-          fileChip.className = 'chip';
-          fileChip.textContent = msg.fileName;
-          contextChipsEl.appendChild(fileChip);
-        }
-        if (msg.errorCount > 0) {
-          const errChip = document.createElement('span');
-          errChip.className = 'chip error-chip';
-          errChip.textContent = `${msg.errorCount} error${msg.errorCount === 1 ? '' : 's'}`;
-          contextChipsEl.appendChild(errChip);
-        }
+        currentFileName = msg.fileName || '';
+        currentErrorCount = msg.errorCount || 0;
+        renderChips();
+        break;
+      }
+      case 'markedSections': {
+        markedSections = msg.sections || [];
+        renderChips();
+        break;
+      }
+      case 'focusInput': {
+        promptInput.focus();
+        break;
+      }
+      case 'insertPromptRef': {
+        const ref = `${msg.ref} `;
+        const start = promptInput.selectionStart ?? promptInput.value.length;
+        const end = promptInput.selectionEnd ?? promptInput.value.length;
+        promptInput.value =
+          promptInput.value.slice(0, start) +
+          ref +
+          promptInput.value.slice(end);
+        promptInput.selectionStart = promptInput.selectionEnd =
+          start + ref.length;
+        promptInput.focus();
         break;
       }
       case 'userMessage': {
@@ -239,7 +288,47 @@
       }
       case 'streamEnd': {
         setStreaming(false);
+        if (currentAssistantBody && /###\s*`?[a-zA-Z0-9_./-]+\.[a-zA-Z0-9]+`?/.test(currentAssistantBuffer)) {
+          const details = document.createElement('details');
+          const summary = document.createElement('summary');
+          summary.textContent = 'View generated file diff / source';
+          summary.style.cursor = 'pointer';
+          summary.style.fontSize = '11px';
+          summary.style.color = 'var(--vscode-descriptionForeground)';
+          details.appendChild(summary);
+          while (currentAssistantBody.firstChild) {
+            details.appendChild(currentAssistantBody.firstChild);
+          }
+          currentAssistantBody.appendChild(details);
+        }
         currentAssistantBody = null;
+        break;
+      }
+      case 'actionLog': {
+        clearEmptyState();
+        const row = document.createElement('div');
+        row.className = `action-item${msg.isError ? ' action-error' : ''}`;
+
+        const verb = document.createElement('span');
+        verb.className = 'action-verb';
+        verb.textContent = msg.verb;
+
+        const file = document.createElement('span');
+        file.className = 'action-file';
+        file.textContent = msg.file;
+
+        row.appendChild(verb);
+        row.appendChild(file);
+
+        if (msg.detail) {
+          const detail = document.createElement('span');
+          detail.className = 'action-detail';
+          detail.textContent = msg.detail;
+          row.appendChild(detail);
+        }
+
+        messagesEl.appendChild(row);
+        messagesEl.scrollTop = messagesEl.scrollHeight;
         break;
       }
       case 'streamError': {

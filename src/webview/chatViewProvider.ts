@@ -9,11 +9,21 @@ import {
   formatEditorContextForPrompt,
   getEditorContext,
 } from '../context/editorContext';
+import { ProjectRagPipeline } from '../context/ragPipeline';
 import { getWorkspaceContextForPrompt } from '../context/workspaceContext';
 import { CodeGenerator } from '../features/codeGenerator';
 import { ChatPromptTarget } from '../features/debuggerAssistant';
 import { ChatMessage } from '../providers/baseProvider';
 import { ProviderRouter } from '../providers/providerRouter';
+
+export interface MarkedSection {
+  id: string;
+  relativePath: string;
+  startLine: number;
+  endLine: number;
+  languageId: string;
+  code: string;
+}
 
 export class ChatViewProvider
   implements vscode.WebviewViewProvider, ChatPromptTarget {
@@ -21,13 +31,15 @@ export class ChatViewProvider
 
   private view?: vscode.WebviewView;
   private history: ChatMessage[] = [];
+  private markedSections: MarkedSection[] = [];
   private activeAbortController?: AbortController;
 
   constructor(
     private readonly extensionUri: vscode.Uri,
     private readonly settings: SettingsManager,
     private readonly router: ProviderRouter,
-    private readonly codeGenerator: CodeGenerator
+    private readonly codeGenerator: CodeGenerator,
+    private readonly rag: ProjectRagPipeline
   ) { }
 
   resolveWebviewView(webviewView: vscode.WebviewView): void {
@@ -47,6 +59,7 @@ export class ChatViewProvider
         case 'ready':
           await this.syncState();
           this.syncContext();
+          this.syncMarkedSections();
           break;
         case 'changeProvider':
           await this.settings.setActiveProvider(msg.provider as ProviderId);
@@ -60,6 +73,14 @@ export class ChatViewProvider
           break;
         case 'clearChat':
           this.history = [];
+          this.markedSections = [];
+          this.syncMarkedSections();
+          break;
+        case 'removeMarkedSection':
+          this.markedSections = this.markedSections.filter(
+            (s) => s.id !== msg.id
+          );
+          this.syncMarkedSections();
           break;
         case 'stop':
           this.activeAbortController?.abort();
@@ -93,6 +114,58 @@ export class ChatViewProvider
   ): Promise<void> {
     await vscode.commands.executeCommand('omnicode.chatView.focus');
     await this.handleUserPrompt(prompt, systemPrompt);
+  }
+
+  async addSelectionToChat(): Promise<void> {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor) {
+      vscode.window.showInformationMessage(
+        'OmniCode AI: Open a file and select code to mark it.'
+      );
+      return;
+    }
+
+    const { document, selection } = editor;
+    const startLine = selection.start.line + 1;
+    const endLine = selection.end.line + 1;
+    const code = selection.isEmpty
+      ? document.lineAt(selection.active.line).text
+      : document.getText(selection);
+
+    if (!code.trim()) {
+      return;
+    }
+
+    const relativePath = vscode.workspace.asRelativePath(document.uri, false);
+    const id = `${relativePath}:${startLine}-${endLine}`;
+
+    if (!this.markedSections.some((s) => s.id === id)) {
+      this.markedSections.push({
+        id,
+        relativePath,
+        startLine,
+        endLine,
+        languageId: document.languageId,
+        code,
+      });
+    }
+
+    await vscode.commands.executeCommand('omnicode.chatView.focus');
+    this.syncMarkedSections();
+    void this.view?.webview.postMessage({
+      type: 'insertPromptRef',
+      ref: `${relativePath}:${startLine}-${endLine}`,
+    });
+  }
+
+  private syncMarkedSections(): void {
+    void this.view?.webview.postMessage({
+      type: 'markedSections',
+      sections: this.markedSections.map((s) => ({
+        id: s.id,
+        label: `${s.relativePath}:${s.startLine}-${s.endLine}`,
+      })),
+    });
   }
 
   syncContext(): void {
@@ -166,6 +239,7 @@ export class ChatViewProvider
     const ctx = getEditorContext();
     const contextSections: string[] = [];
     if (ctx) {
+      this.postActionLog('Read', ctx.relativePath, `line ${ctx.cursorLine}`);
       contextSections.push(formatEditorContextForPrompt(ctx));
       const diags = getDocumentDiagnostics(ctx.uri, false);
       if (diags.length > 0) {
@@ -174,6 +248,44 @@ export class ChatViewProvider
     }
 
     if (!customSystemPrompt) {
+      if (this.rag.stats.files === 0) {
+        const { files } = await this.rag.indexWorkspace();
+        if (files > 0) {
+          this.postActionLog('Read', `${files} workspace files`, 'RAG indexed');
+        }
+      }
+
+      const ragChunks = this.rag.retrieve(prompt, 4);
+      if (ragChunks.length > 0) {
+        const seenFiles = new Set<string>();
+        for (const chunk of ragChunks) {
+          if (!seenFiles.has(chunk.relativePath)) {
+            seenFiles.add(chunk.relativePath);
+            this.postActionLog(
+              'Read',
+              chunk.relativePath,
+              `RAG lines ${chunk.startLine}-${chunk.endLine}`
+            );
+          }
+        }
+        const ragText = ragChunks
+          .map(
+            (c) =>
+              `Relevant Project Context (${c.relativePath}:${c.startLine}-${c.endLine}):\n\`\`\`\n${c.content}\n\`\`\``
+          )
+          .join('\n\n');
+        contextSections.push(ragText);
+      }
+
+      if (this.markedSections.length > 0) {
+        const markedText = this.markedSections
+          .map(
+            (s) =>
+              `Marked Section (${s.relativePath} lines ${s.startLine}-${s.endLine}):\n\`\`\`${s.languageId}\n${s.code}\n\`\`\``
+          )
+          .join('\n\n');
+        contextSections.unshift(markedText);
+      }
       const workspaceCtx = await getWorkspaceContextForPrompt(prompt, ctx);
       if (workspaceCtx) {
         contextSections.push(workspaceCtx);
@@ -305,16 +417,54 @@ export class ChatViewProvider
     }
   }
 
+  private postActionLog(
+    verb: 'Read' | 'Created' | 'Updated' | 'Checked',
+    file: string,
+    detail?: string,
+    isError = false
+  ): void {
+    void this.view?.webview.postMessage({
+      type: 'actionLog',
+      verb,
+      file,
+      detail,
+      isError,
+    });
+  }
+
   private async writeAndCheckFile(
     workspaceRoot: vscode.Uri,
     relativePath: string,
     content: string
   ): Promise<void> {
     const targetUri = vscode.Uri.joinPath(workspaceRoot, relativePath);
+    let existed = false;
+    try {
+      await vscode.workspace.fs.stat(targetUri);
+      existed = true;
+    } catch {
+      existed = false;
+    }
+
+    if (existed) {
+      const doc = await vscode.workspace.openTextDocument(targetUri);
+      const editor = await vscode.window.showTextDocument(doc, { preview: false });
+      this.postActionLog('Updated', relativePath, 'Reviewing diff');
+      const fullRange = new vscode.Range(
+        new vscode.Position(0, 0),
+        doc.lineAt(Math.max(0, doc.lineCount - 1)).range.end
+      );
+      editor.selection = new vscode.Selection(fullRange.start, fullRange.end);
+      await this.codeGenerator.openDiffPreview(editor, content.trimEnd() + '\n');
+      return;
+    }
+
     await vscode.workspace.fs.writeFile(
       targetUri,
       Buffer.from(content.trimEnd() + '\n', 'utf8')
     );
+
+    this.postActionLog('Created', relativePath);
 
     const doc = await vscode.workspace.openTextDocument(targetUri);
     await vscode.window.showTextDocument(doc, { preview: false });
@@ -325,19 +475,8 @@ export class ChatViewProvider
     const errors = diags.filter((d) => d.severity === 'Error');
     const warnings = diags.filter((d) => d.severity === 'Warning');
 
-    const statusMsg =
-      errors.length === 0 && warnings.length === 0
-        ? `Created \`${relativePath}\` — checked: 0 errors, 0 warnings.`
-        : `Created \`${relativePath}\` — checked: ${errors.length} error(s), ${warnings.length} warning(s).\n` +
-        diags
-          .slice(0, 5)
-          .map((d) => `- Line ${d.line}: ${d.message}`)
-          .join('\n');
-
-    await this.view?.webview.postMessage({
-      type: 'userMessage',
-      text: statusMsg,
-    });
+    const detail = `${errors.length} error(s), ${warnings.length} warning(s)`;
+    this.postActionLog('Checked', relativePath, detail, errors.length > 0);
   }
 
   private getHtmlForWebview(webview: vscode.Webview): string {
@@ -394,7 +533,10 @@ export class ChatViewProvider
   <div class="composer">
     <div id="contextChips" class="context-chips"></div>
     <div class="input-row">
-      <textarea id="promptInput" placeholder="Ask OmniCode AI... (Enter to send, Shift+Enter for newline)"></textarea>
+      <div class="input-box">
+        <div id="markedChips" class="marked-chips"></div>
+        <textarea id="promptInput" placeholder="Ask OmniCode AI... (Enter to send, Shift+Enter for newline)"></textarea>
+      </div>
       <button id="sendBtn" class="send-btn">Send</button>
     </div>
   </div>

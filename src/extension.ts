@@ -14,19 +14,23 @@ import {
   OmniCodeActionProvider,
 } from './features/debuggerAssistant';
 import { TestGenerator } from './features/testGenerator';
+import { ProjectRagPipeline } from './context/ragPipeline';
 import { ProviderRouter } from './providers/providerRouter';
 import { ChatViewProvider } from './webview/chatViewProvider';
 
 export function activate(context: vscode.ExtensionContext): void {
   const settings = new SettingsManager(context);
   const router = new ProviderRouter(settings);
+  const rag = new ProjectRagPipeline();
+  void rag.indexWorkspace();
   const diffProvider = new DiffContentProvider();
   const codeGenerator = new CodeGenerator(router, diffProvider);
   const chatProvider = new ChatViewProvider(
     context.extensionUri,
     settings,
     router,
-    codeGenerator
+    codeGenerator,
+    rag
   );
   const debuggerAssistant = new DebuggerAssistant(chatProvider);
   const testGenerator = new TestGenerator(router);
@@ -48,12 +52,18 @@ export function activate(context: vscode.ExtensionContext): void {
       { providedCodeActionKinds: OmniCodeActionProvider.providedCodeActionKinds }
     ),
     vscode.window.onDidChangeActiveTextEditor(() => chatProvider.syncContext()),
-    vscode.languages.onDidChangeDiagnostics(() => chatProvider.syncContext())
+    vscode.languages.onDidChangeDiagnostics(() => chatProvider.syncContext()),
+    vscode.workspace.onDidSaveTextDocument(() => {
+      void rag.indexWorkspace();
+    })
   );
 
   context.subscriptions.push(
     vscode.commands.registerCommand('omnicode.openChat', async () => {
       await vscode.commands.executeCommand('omnicode.chatView.focus');
+    }),
+    vscode.commands.registerCommand('omnicode.addSelectionToChat', async () => {
+      await chatProvider.addSelectionToChat();
     }),
     vscode.commands.registerCommand('omnicode.generateCode', async () => {
       await codeGenerator.generateCode();

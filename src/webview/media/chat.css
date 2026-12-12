@@ -6,17 +6,21 @@
   box-sizing: border-box;
 }
 
+html,
 body {
   margin: 0;
   padding: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
   font-family: var(--vscode-font-family);
   font-size: var(--vscode-font-size);
   color: var(--vscode-foreground);
   background-color: var(--vscode-sideBar-background);
   display: flex;
   flex-direction: column;
-  height: 100vh;
-  overflow: hidden;
 }
 
 .toolbar {
@@ -105,6 +109,40 @@ body {
 .message.error {
   background-color: var(--vscode-inputValidation-errorBackground);
   border: 1px solid var(--vscode-inputValidation-errorBorder);
+}
+
+.action-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  font-size: 12px;
+  border-radius: 4px;
+  background-color: var(--vscode-editor-background);
+  border-left: 3px solid var(--vscode-textLink-foreground);
+  color: var(--vscode-foreground);
+}
+
+.action-item.action-error {
+  border-left-color: var(--vscode-inputValidation-errorBorder);
+}
+
+.action-verb {
+  font-weight: 600;
+  color: var(--vscode-textLink-foreground);
+}
+
+.action-file {
+  font-family: var(--vscode-editor-font-family);
+  background-color: var(--vscode-textCodeBlock-background);
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+
+.action-detail {
+  color: var(--vscode-descriptionForeground);
+  margin-left: auto;
+  font-size: 11px;
 }
 
 .message-role {
@@ -198,28 +236,69 @@ body {
   border: 1px solid var(--vscode-inputValidation-errorBorder);
 }
 
+.chip.marked-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background-color: var(--vscode-button-secondaryBackground);
+  color: var(--vscode-button-secondaryForeground);
+}
+
+.chip-remove {
+  background: none;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: 12px;
+  line-height: 1;
+}
+
 .input-row {
   display: flex;
   gap: 6px;
   align-items: flex-end;
 }
 
-textarea {
+.input-box {
   flex: 1;
-  resize: vertical;
-  min-height: 48px;
-  max-height: 160px;
-  padding: 7px 8px;
-  font-family: var(--vscode-font-family);
-  font-size: var(--vscode-font-size);
+  display: flex;
+  flex-direction: column;
   background-color: var(--vscode-input-background);
-  color: var(--vscode-input-foreground);
   border: 1px solid var(--vscode-input-border, transparent);
   border-radius: 4px;
 }
 
-textarea:focus {
+.input-box:focus-within {
   outline: 1px solid var(--vscode-focusBorder);
+}
+
+.marked-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px 8px 0 8px;
+}
+
+.marked-chips:empty {
+  display: none;
+}
+
+textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 44px;
+  max-height: 160px;
+  padding: 7px 8px;
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size);
+  background: transparent;
+  color: var(--vscode-input-foreground);
+  border: none;
+}
+
+textarea:focus {
+  outline: none;
 }
 
 .send-btn {
