@@ -39,7 +39,7 @@ Phase 1 শুরু করার আগে এই রিপোজিটরি�
 |  +--------v--------+   +--------v--------+   +---------v------------+  |
 |  | Native Toolset  |   | Hybrid RAG +    |   | MCP Client &         |  |
 |  | (FS, Search,    |   | LSP Symbol Graph|   | Subagent Manager     |  |
-|  |  Terminal, Diff)|   | (.omnicode/)    |   | (Research/Review)    |  |
+|  |  Web, Terminal) |   | (.omnicode/)    |   | (Research/Review)    |  |
 |  +-----------------+   +-----------------+   +----------------------+  |
 +------------------------------------------------------------------------+
 ```
@@ -50,8 +50,8 @@ Phase 1 শুরু করার আগে এই রিপোজিটরি�
 
 | ধাপ | ফাইল | মূল বিষয়বস্তু |
 | :--- | :--- | :--- |
-| **Phase 1** | [01-phase-agent-loop-and-tools.md](file:///d:/06_Dev-Projects/omnicode-ai/.plans/bn/01-phase-agent-loop-and-tools.md) | স্বয়ংক্রিয় ReAct টুল-কলিং লুপ, নেটিভ FS/সার্চ/টার্মিনাল টুলস ও অনুমোদন গেট |
-| **Phase 2** | [02-phase-planning-fast-modes-and-artifacts.md](file:///d:/06_Dev-Projects/omnicode-ai/.plans/bn/02-phase-planning-fast-modes-and-artifacts.md) | Planning বনাম Fast মোড, লাইভ স্টেপ চেকলিস্ট, ইন্টারঅ্যাক্টিভ Artifacts (`Proceed` বাটন) |
-| **Phase 3** | [03-phase-deep-context-rag-and-symbols.md](file:///d:/06_Dev-Projects/omnicode-ai/.plans/bn/03-phase-deep-context-rag-and-symbols.md) | পারসিস্টেন্ট হাইব্রিড এমবেডিং+BM25 RAG, LSP সিম্বল গ্রাফ, Skills ও Slash Commands |
-| **Phase 4** | [04-phase-inline-edit-and-terminal-agent.md](file:///d:/06_Dev-Projects/omnicode-ai/.plans/bn/04-phase-inline-edit-and-terminal-agent.md) | ইনলাইন `Ctrl+I` এডিটর উইজেট, মাল্টি-ফাইল ডিফ স্টেজিং ও নিরাপদ টার্মিনাল রানার |
-| **Phase 5** | [05-phase-mcp-subagents-and-polish.md](file:///d:/06_Dev-Projects/omnicode-ai/.plans/bn/05-phase-mcp-subagents-and-polish.md) | MCP সার্ভার ইন্টিগ্রেশন, ব্যাকগ্রাউন্ড সাব-এজেন্ট, E2E টেস্ট ও মার্কেটপ্লেস রিলিজ |
+| **Phase 1** | [01-phase-agent-loop-and-tools.md](./01-phase-agent-loop-and-tools.md) | স্বয়ংক্রিয় ReAct টুল-কলিং লুপ, নেটিভ FS/সার্চ/ওয়েব-রিসার্চ/টার্মিনাল টুলস, লাইভ টাইমলাইন ও অনুমোদন গেট |
+| **Phase 2** | [02-phase-planning-fast-modes-and-artifacts.md](./02-phase-planning-fast-modes-and-artifacts.md) | Planning বনাম Fast মোড, লাইভ স্টেপ চেকলিস্ট, ইন্টারঅ্যাক্টিভ Artifacts (`Proceed` বাটন) |
+| **Phase 3** | [03-phase-deep-context-rag-and-symbols.md](./03-phase-deep-context-rag-and-symbols.md) | পারসিস্টেন্ট হাইব্রিড এমবেডিং+BM25 RAG, LSP সিম্বল গ্রাফ, Skills ও Slash Commands |
+| **Phase 4** | [04-phase-inline-edit-and-terminal-agent.md](./04-phase-inline-edit-and-terminal-agent.md) | ইনলাইন `Ctrl+I` এডিটর উইজেট, মাল্টি-ফাইল ডিফ স্টেজিং ও নিরাপদ টার্মিনাল রানার |
+| **Phase 5** | [05-phase-mcp-subagents-and-polish.md](./05-phase-mcp-subagents-and-polish.md) | MCP সার্ভার ইন্টিগ্রেশন, ব্যাকগ্রাউন্ড সাব-এজেন্ট, E2E টেস্ট ও মার্কেটপ্লেস রিলিজ |

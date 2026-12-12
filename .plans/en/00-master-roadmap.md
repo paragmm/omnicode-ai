@@ -39,7 +39,7 @@ Before starting Phase 1, the following foundation is already built and verified 
 |  +--------v--------+   +--------v--------+   +---------v------------+  |
 |  | Native Toolset  |   | Hybrid RAG +    |   | MCP Client &         |  |
 |  | (FS, Search,    |   | LSP Symbol Graph|   | Subagent Manager     |  |
-|  |  Terminal, Diff)|   | (.omnicode/)    |   | (Research/Review)    |  |
+|  |  Web, Terminal) |   | (.omnicode/)    |   | (Research/Review)    |  |
 |  +-----------------+   +-----------------+   +----------------------+  |
 +------------------------------------------------------------------------+
 ```
@@ -50,8 +50,8 @@ Before starting Phase 1, the following foundation is already built and verified 
 
 | Phase | Document | Focus |
 | :--- | :--- | :--- |
-| **Phase 1** | [01-phase-agent-loop-and-tools.md](file:///d:/06_Dev-Projects/omnicode-ai/.plans/en/01-phase-agent-loop-and-tools.md) | Autonomous ReAct tool-calling loop, native FS/search/terminal tools, approval gates |
-| **Phase 2** | [02-phase-planning-fast-modes-and-artifacts.md](file:///d:/06_Dev-Projects/omnicode-ai/.plans/en/02-phase-planning-fast-modes-and-artifacts.md) | Planning vs. Fast mode, live step checklists, interactive Artifacts (`Proceed` button) |
-| **Phase 3** | [03-phase-deep-context-rag-and-symbols.md](file:///d:/06_Dev-Projects/omnicode-ai/.plans/en/03-phase-deep-context-rag-and-symbols.md) | Persistent hybrid embedding+BM25 RAG, LSP symbol graph, Skills & Slash Commands |
-| **Phase 4** | [04-phase-inline-edit-and-terminal-agent.md](file:///d:/06_Dev-Projects/omnicode-ai/.plans/en/04-phase-inline-edit-and-terminal-agent.md) | Inline `Ctrl+I` editor widget, multi-file diff staging, safe terminal runner |
-| **Phase 5** | [05-phase-mcp-subagents-and-polish.md](file:///d:/06_Dev-Projects/omnicode-ai/.plans/en/05-phase-mcp-subagents-and-polish.md) | MCP server integration, background subagents, E2E test suite & release packaging |
+| **Phase 1** | [01-phase-agent-loop-and-tools.md](./01-phase-agent-loop-and-tools.md) | Autonomous ReAct tool-calling loop, native FS/search/web-research/terminal tools, live execution timeline & approval gates |
+| **Phase 2** | [02-phase-planning-fast-modes-and-artifacts.md](./02-phase-planning-fast-modes-and-artifacts.md) | Planning vs. Fast mode, live step checklists, interactive Artifacts (`Proceed` button) |
+| **Phase 3** | [03-phase-deep-context-rag-and-symbols.md](./03-phase-deep-context-rag-and-symbols.md) | Persistent hybrid embedding+BM25 RAG, LSP symbol graph, Skills & Slash Commands |
+| **Phase 4** | [04-phase-inline-edit-and-terminal-agent.md](./04-phase-inline-edit-and-terminal-agent.md) | Inline `Ctrl+I` editor widget, multi-file diff staging, safe terminal runner |
+| **Phase 5** | [05-phase-mcp-subagents-and-polish.md](./05-phase-mcp-subagents-and-polish.md) | MCP server integration, background subagents, E2E test suite & release packaging |

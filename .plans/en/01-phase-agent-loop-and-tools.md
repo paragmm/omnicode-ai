@@ -56,6 +56,10 @@ Create modular, sandboxed tools inside `src/agent/tools/`:
    - Executes shell commands in the workspace root using `child_process.spawn` (or VS Code Shell Integration).
    - **Security Gate:** Always asks user confirmation via an inline chat **Approve / Deny** card before running commands (unless the user toggles "Auto-run safe read-only commands").
    - Captures exit code + stdout/stderr (capped at 8,000 chars) and streams output into an expandable terminal block in chat.
+5. **`webSearchTool.ts` (`web_search`, `fetch_url`)**
+   - `web_search`: Queries the web (zero-config DuckDuckGo search or optional Tavily/Brave/Serper API key in `SecretStorage`) and returns top results (`title`, `url`, `snippet`) for up-to-date docs, library APIs, and error solutions.
+   - `fetch_url`: Downloads a webpage/documentation URL, converts HTML to clean readable text/Markdown (capped at 8,000 chars), and feeds it into the agent's reasoning loop.
+   - Emits `Searched Web` / `Read URL` rows in the Action Log (with a privacy toggle in settings to enable/disable internet access).
 
 ---
 
@@ -72,7 +76,20 @@ Create modular, sandboxed tools inside `src/agent/tools/`:
 
 ---
 
-## 1.4 Verification Checklist
+## 1.4 Live Execution Timeline & Full User Visibility
+
+Every action the agent takes must be **immediately visible** in the chat UI so the user always knows what is happening:
+
+- **Real-Time Status Banner:** Live indicator showing current phase (`Thinking...`, `Searching codebase...`, `Searching web...`, `Editing file...`, `Running command...`, `Waiting for approval...`).
+- **Live Tool-Call Timeline Cards:** Each tool call renders immediately when started (`⏳ Running...`) and updates on completion (`✓ Done in 0.4s` or `✕ Failed`), with expandable parameters/output:
+  - `Read` / `Search` / `Web Search` / `Read URL`
+  - `Created` / `Updated` (with `+added / -removed` line counts) / `Checked` (diagnostics)
+  - `Terminal` (live streaming stdout/stderr + exit code)
+- **Clear Approval Prompts:** Whenever the agent needs permission (e.g., running a terminal command or applying a diff), show an unmistakable inline action card (**Approve / Deny** or **Accept / Discard**).
+
+---
+
+## 1.5 Verification Checklist
 
 - [ ] Unit tests for `read_file`, `edit_file`, and path-traversal guard (`src/test/agentTools.test.ts`).
 - [ ] Unit tests for `AgentLoop` with a mocked multi-turn tool-calling provider.
