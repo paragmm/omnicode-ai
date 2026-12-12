@@ -448,6 +448,14 @@ body {
   color: var(--vscode-descriptionForeground);
 }
 
+.mcp-badge {
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 10px;
+  background-color: var(--vscode-badge-background);
+  color: var(--vscode-badge-foreground);
+}
+
 .message-role {
   font-size: 10px;
   font-weight: 600;

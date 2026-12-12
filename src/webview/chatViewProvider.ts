@@ -165,6 +165,12 @@ export class ChatViewProvider
     this.eventBus.onTerminalOutput((ev) => {
       void this.view?.webview.postMessage({ type: 'terminalOutput', ...ev });
     });
+    this.eventBus.onSubagentStatus((ev) => {
+      void this.view?.webview.postMessage({ type: 'subagentStatus', ...ev });
+    });
+    this.eventBus.onMcpStatus((ev) => {
+      void this.view?.webview.postMessage({ type: 'mcpStatus', ...ev });
+    });
 
     webviewView.webview.onDidReceiveMessage(async (msg) => {
       switch (msg.type) {
@@ -909,6 +915,7 @@ export class ChatViewProvider
       <button id="historyBtn" class="icon-btn" title="Chat Sessions">☰ <span id="activeSessionTitle">New Chat</span></button>
     </div>
     <div class="topbar-right">
+      <span id="mcpBadge" class="mcp-badge hidden" title="Connected MCP Tools"></span>
       <button id="newSessionBtn" class="pill-btn" title="New Chat Session">+ New</button>
       <button id="clearBtn" class="icon-btn" title="Clear Current Chat">Clear</button>
     </div>

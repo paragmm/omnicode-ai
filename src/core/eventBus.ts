@@ -78,6 +78,19 @@ export interface TerminalOutputEvent {
   done?: boolean;
 }
 
+export interface SubagentStatusEvent {
+  id: string;
+  role: string;
+  task: string;
+  status: 'working' | 'completed' | 'failed';
+  summary?: string;
+}
+
+export interface McpStatusEvent {
+  servers: number;
+  tools: number;
+}
+
 export class TypedEventBus implements vscode.Disposable {
   private readonly onFocusEmitter = new vscode.EventEmitter<AgentFocusEvent>();
   private readonly onToolStartEmitter = new vscode.EventEmitter<ToolStartEvent>();
@@ -91,6 +104,10 @@ export class TypedEventBus implements vscode.Disposable {
     new vscode.EventEmitter<StagingUpdateEvent>();
   private readonly onTerminalOutputEmitter =
     new vscode.EventEmitter<TerminalOutputEvent>();
+  private readonly onSubagentStatusEmitter =
+    new vscode.EventEmitter<SubagentStatusEvent>();
+  private readonly onMcpStatusEmitter =
+    new vscode.EventEmitter<McpStatusEvent>();
 
   readonly onFocus = this.onFocusEmitter.event;
   readonly onToolStart = this.onToolStartEmitter.event;
@@ -101,6 +118,8 @@ export class TypedEventBus implements vscode.Disposable {
   readonly onArtifact = this.onArtifactEmitter.event;
   readonly onStagingUpdate = this.onStagingUpdateEmitter.event;
   readonly onTerminalOutput = this.onTerminalOutputEmitter.event;
+  readonly onSubagentStatus = this.onSubagentStatusEmitter.event;
+  readonly onMcpStatus = this.onMcpStatusEmitter.event;
 
   emitFocus(event: AgentFocusEvent): void {
     this.onFocusEmitter.fire(event);
@@ -138,6 +157,14 @@ export class TypedEventBus implements vscode.Disposable {
     this.onTerminalOutputEmitter.fire(event);
   }
 
+  emitSubagentStatus(event: SubagentStatusEvent): void {
+    this.onSubagentStatusEmitter.fire(event);
+  }
+
+  emitMcpStatus(event: McpStatusEvent): void {
+    this.onMcpStatusEmitter.fire(event);
+  }
+
   dispose(): void {
     this.onFocusEmitter.dispose();
     this.onToolStartEmitter.dispose();
@@ -148,5 +175,7 @@ export class TypedEventBus implements vscode.Disposable {
     this.onArtifactEmitter.dispose();
     this.onStagingUpdateEmitter.dispose();
     this.onTerminalOutputEmitter.dispose();
+    this.onSubagentStatusEmitter.dispose();
+    this.onMcpStatusEmitter.dispose();
   }
 }

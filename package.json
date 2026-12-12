@@ -7,6 +7,19 @@
   "author": {
     "name": "Parag Dhali"
   },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/paragdhali/omnicode-ai.git"
+  },
+  "keywords": [
+    "ai",
+    "ollama",
+    "coding-assistant",
+    "antigravity",
+    "mcp",
+    "rag"
+  ],
   "icon": "media/icon.png",
   "engines": {
     "vscode": "^1.85.0"

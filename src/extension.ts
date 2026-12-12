@@ -1,11 +1,13 @@
 import * as vscode from 'vscode';
 import { AgentLoop } from './agent/agentLoop';
 import { ApprovalGate } from './agent/approvalGate';
+import { SubagentManager } from './agent/subagentManager';
 import { ToolRegistry } from './agent/toolRegistry';
 import { EditFileTool } from './agent/tools/editFileTool';
 import { ReadFileTool } from './agent/tools/readFileTool';
 import { RunCommandTool } from './agent/tools/runCommandTool';
 import { ListDirTool, SearchFilesTool } from './agent/tools/searchWorkspaceTool';
+import { DelegateSubagentTool } from './agent/tools/subagentTool';
 import { FetchUrlTool, WebSearchTool } from './agent/tools/webSearchTool';
 import { WriteArtifactTool, UpdateStepsTool } from './agent/tools/artifactTools';
 import {
@@ -32,6 +34,8 @@ import {
 import { InlineDiffDecorator } from './features/inlineDiffDecorator';
 import { InlineEditController } from './features/inlineEditController';
 import { TestGenerator } from './features/testGenerator';
+import { McpManager } from './mcp/mcpManager';
+import { McpToolAdapter } from './mcp/mcpToolAdapter';
 import { ProviderRouter } from './providers/providerRouter';
 import { ChatViewProvider } from './webview/chatViewProvider';
 
@@ -57,6 +61,27 @@ export function activate(context: vscode.ExtensionContext): void {
   const agentLoop = new AgentLoop(toolRegistry, eventBus, approvalGate);
   const settings = new SettingsManager(context);
   const router = new ProviderRouter(settings);
+  const subagentManager = new SubagentManager(agentLoop, eventBus);
+  toolRegistry.register(
+    new DelegateSubagentTool(subagentManager, () => ({
+      provider: router.getProvider(),
+      model: settings.getDefaultModel(),
+    }))
+  );
+
+  const mcpManager = new McpManager();
+  const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+  if (workspaceRoot) {
+    void mcpManager
+      .connectAll(workspaceRoot)
+      .then((remoteTools) => {
+        for (const rt of remoteTools) {
+          toolRegistry.register(new McpToolAdapter(rt, mcpManager));
+        }
+        eventBus.emitMcpStatus(mcpManager.stats);
+      })
+      .catch((err) => logger.error('MCP connection failed', err));
+  }
   const embedder = new Embedder({
     getOllamaBaseUrl: () => settings.getOllamaBaseUrl(),
   });
@@ -89,6 +114,7 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     logger,
     eventBus,
+    mcpManager,
     diffProvider,
     inlineDiffDecorator,
     vscode.languages.registerCodeLensProvider(

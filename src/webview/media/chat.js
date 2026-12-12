@@ -23,6 +23,7 @@
   const stepsSummary = document.getElementById('stepsSummary');
   const stepsList = document.getElementById('stepsList');
   const stagingBar = document.getElementById('stagingBar');
+  const mcpBadge = document.getElementById('mcpBadge');
   const contextChipsEl = document.getElementById('contextChips');
   const markedChipsEl = document.getElementById('markedChips');
   const promptInput = document.getElementById('promptInput');
@@ -785,6 +786,45 @@
           if (status) {
             status.textContent = `exit ${msg.exitCode}`;
           }
+        }
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+        break;
+      }
+      case 'mcpStatus': {
+        if (msg.tools > 0) {
+          mcpBadge.textContent = `MCP: ${msg.tools}`;
+          mcpBadge.classList.remove('hidden');
+        } else {
+          mcpBadge.classList.add('hidden');
+        }
+        break;
+      }
+      case 'subagentStatus': {
+        clearEmptyState();
+        let card = messagesEl.querySelector(`.tool-card[data-subagent-id="${msg.id}"]`);
+        if (!card) {
+          card = document.createElement('details');
+          card.className = 'tool-card';
+          card.dataset.subagentId = msg.id;
+
+          const summary = document.createElement('summary');
+          summary.innerHTML = `<span>🤖 [${msg.role}] ${msg.task.slice(0, 60)}</span><span class="action-detail">Working...</span>`;
+          card.appendChild(summary);
+          messagesEl.appendChild(card);
+        }
+        const status = card.querySelector('.action-detail');
+        if (status) {
+          status.textContent =
+            msg.status === 'working'
+              ? 'Working...'
+              : msg.status === 'completed'
+              ? '✓ Done'
+              : '✕ Failed';
+        }
+        if (msg.summary && !card.querySelector('pre')) {
+          const pre = document.createElement('pre');
+          pre.textContent = msg.summary;
+          card.appendChild(pre);
         }
         messagesEl.scrollTop = messagesEl.scrollHeight;
         break;
