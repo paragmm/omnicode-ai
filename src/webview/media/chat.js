@@ -210,11 +210,10 @@
   }
 
   function sendPrompt() {
-    const text = promptInput.value.trim();
+    const text = (promptInput.innerText || promptInput.textContent || '').trim();
     if (!text || isStreaming) return;
     slashMenu.classList.add('hidden');
-    promptInput.value = '';
-    promptInput.style.height = 'auto';
+    promptInput.innerHTML = '';
 
     if (text === '/clear') {
       vscode.postMessage({ type: 'newSession' });
@@ -251,10 +250,7 @@
   }
 
   promptInput.addEventListener('input', () => {
-    promptInput.style.height = 'auto';
-    promptInput.style.height = Math.min(promptInput.scrollHeight, 150) + 'px';
-
-    const val = promptInput.value;
+    const val = (promptInput.innerText || promptInput.textContent || '').trimStart();
     if (val.startsWith('/') && !val.includes('\n') && !val.includes(' ')) {
       const matches = SLASH_COMMANDS.filter((c) => c.cmd.startsWith(val.toLowerCase()));
       if (matches.length > 0) {
@@ -264,7 +260,7 @@
           item.className = 'slash-item';
           item.innerHTML = `<span class="slash-cmd">${m.cmd}</span><span class="slash-desc">${m.desc}</span>`;
           item.addEventListener('click', () => {
-            promptInput.value = m.cmd + ' ';
+            promptInput.textContent = m.cmd + ' ';
             slashMenu.classList.add('hidden');
             promptInput.focus();
           });
@@ -496,16 +492,24 @@
         break;
       }
       case 'insertPromptRef': {
-        const ref = `${msg.ref} `;
-        const start = promptInput.selectionStart ?? promptInput.value.length;
-        const end = promptInput.selectionEnd ?? promptInput.value.length;
-        promptInput.value =
-          promptInput.value.slice(0, start) +
-          ref +
-          promptInput.value.slice(end);
-        promptInput.selectionStart = promptInput.selectionEnd =
-          start + ref.length;
+        const refs = String(msg.ref || '').trim().split(/\s+/).filter(Boolean);
+        for (const r of refs) {
+          const badge = document.createElement('span');
+          badge.className = 'inline-mention';
+          badge.contentEditable = 'false';
+          badge.textContent = r.replace(/^@/, '📄 ');
+          promptInput.appendChild(badge);
+          promptInput.appendChild(document.createTextNode(' '));
+        }
         promptInput.focus();
+        const sel = window.getSelection();
+        if (sel) {
+          const range = document.createRange();
+          range.selectNodeContents(promptInput);
+          range.collapse(false);
+          sel.removeAllRanges();
+          sel.addRange(range);
+        }
         break;
       }
       case 'sessions': {

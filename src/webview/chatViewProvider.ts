@@ -1020,7 +1020,7 @@ export class ChatViewProvider
     <div class="composer-card">
       <div id="contextChips" class="context-chips"></div>
       <div id="markedChips" class="marked-chips"></div>
-      <textarea id="promptInput" placeholder="Ask anything... (Enter to send, Shift+Enter for newline)"></textarea>
+      <div id="promptInput" class="prompt-editor" contenteditable="true" data-placeholder="Ask anything... (Enter to send, Shift+Enter for newline)"></div>
       <div class="composer-footer">
         <div class="composer-tools">
           <button id="attachBtn" class="tool-btn" title="Attach File or Folder (+)">+</button>
