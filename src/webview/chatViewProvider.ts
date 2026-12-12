@@ -9,6 +9,7 @@ import {
   formatEditorContextForPrompt,
   getEditorContext,
 } from '../context/editorContext';
+import { getWorkspaceContextForPrompt } from '../context/workspaceContext';
 import { CodeGenerator } from '../features/codeGenerator';
 import { ChatPromptTarget } from '../features/debuggerAssistant';
 import { ChatMessage } from '../providers/baseProvider';
@@ -76,6 +77,12 @@ export class ChatViewProvider
           break;
         case 'applyDiff':
           await this.applyDiffInEditor(msg.code as string);
+          break;
+        case 'createFile':
+          await this.createFileFromCodeBlock(
+            msg.code as string,
+            msg.lang as string
+          );
           break;
       }
     });
@@ -167,9 +174,16 @@ export class ChatViewProvider
       }
     }
 
+    if (!customSystemPrompt) {
+      const workspaceCtx = await getWorkspaceContextForPrompt(prompt, ctx);
+      if (workspaceCtx) {
+        contextSections.push(workspaceCtx);
+      }
+    }
+
     const systemContent =
       customSystemPrompt ??
-      'You are OmniCode AI, a helpful coding assistant inside VS Code. Provide clear, accurate answers and wrap code snippets in fenced markdown code blocks.';
+      'You are OmniCode AI, a coding assistant inside VS Code. When asked to create or generate a file, output a heading with the relative file path like `### path/to/file.ext` immediately followed by a fenced code block containing the complete file contents.';
 
     const enrichedUserMessage =
       contextSections.length > 0 && !customSystemPrompt
@@ -194,6 +208,9 @@ export class ChatViewProvider
             this.history.push({ role: 'assistant', content: fullText });
           }
           void this.view?.webview.postMessage({ type: 'streamEnd' });
+          if (fullText && !customSystemPrompt) {
+            void this.extractAndCreateFiles(fullText);
+          }
         },
         onError: (err) => {
           void this.view?.webview.postMessage({
@@ -228,6 +245,96 @@ export class ChatViewProvider
       return;
     }
     await this.codeGenerator.openDiffPreview(editor, code);
+  }
+
+  private async createFileFromCodeBlock(
+    code: string,
+    lang?: string
+  ): Promise<void> {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    if (!folder) {
+      vscode.window.showErrorMessage(
+        'OmniCode AI: Open a workspace folder first to create files.'
+      );
+      return;
+    }
+
+    const extMap: Record<string, string> = {
+      html: 'index.html',
+      css: 'styles.css',
+      javascript: 'index.js',
+      js: 'index.js',
+      typescript: 'index.ts',
+      ts: 'index.ts',
+      python: 'main.py',
+      py: 'main.py',
+      json: 'data.json',
+    };
+    const defaultName = extMap[(lang ?? '').toLowerCase()] ?? 'generated.txt';
+
+    const fileName = await vscode.window.showInputBox({
+      title: 'OmniCode AI: Create File',
+      prompt: 'Enter relative file path to create in workspace',
+      value: defaultName,
+      ignoreFocusOut: true,
+    });
+    if (!fileName) {
+      return;
+    }
+
+    await this.writeAndCheckFile(folder.uri, fileName.trim(), code);
+  }
+
+  private async extractAndCreateFiles(fullText: string): Promise<void> {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    if (!folder) {
+      return;
+    }
+
+    const fileBlockRegex =
+      /###\s*`?([a-zA-Z0-9_./-]+\.[a-zA-Z0-9]+)`?\s*[\r\n]+```[a-zA-Z0-9_-]*(?:\r?\n|\s+)([\s\S]*?)```/g;
+
+    let match: RegExpExecArray | null;
+    while ((match = fileBlockRegex.exec(fullText)) !== null) {
+      const relativePath = match[1].trim();
+      const content = match[2];
+      await this.writeAndCheckFile(folder.uri, relativePath, content);
+    }
+  }
+
+  private async writeAndCheckFile(
+    workspaceRoot: vscode.Uri,
+    relativePath: string,
+    content: string
+  ): Promise<void> {
+    const targetUri = vscode.Uri.joinPath(workspaceRoot, relativePath);
+    await vscode.workspace.fs.writeFile(
+      targetUri,
+      Buffer.from(content.trimEnd() + '\n', 'utf8')
+    );
+
+    const doc = await vscode.workspace.openTextDocument(targetUri);
+    await vscode.window.showTextDocument(doc, { preview: false });
+
+    // Brief pause to let language servers compute diagnostics on the new file
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    const diags = getDocumentDiagnostics(targetUri, true);
+    const errors = diags.filter((d) => d.severity === 'Error');
+    const warnings = diags.filter((d) => d.severity === 'Warning');
+
+    const statusMsg =
+      errors.length === 0 && warnings.length === 0
+        ? `Created \`${relativePath}\` — checked: 0 errors, 0 warnings.`
+        : `Created \`${relativePath}\` — checked: ${errors.length} error(s), ${warnings.length} warning(s).\n` +
+          diags
+            .slice(0, 5)
+            .map((d) => `- Line ${d.line}: ${d.message}`)
+            .join('\n');
+
+    await this.view?.webview.postMessage({
+      type: 'userMessage',
+      text: statusMsg,
+    });
   }
 
   private getHtmlForWebview(webview: vscode.Webview): string {

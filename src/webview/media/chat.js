@@ -51,7 +51,7 @@
 
   function renderMarkdownInto(container, markdown) {
     container.innerHTML = '';
-    const fenceRegex = /```([a-zA-Z0-9_-]*)\r?\n([\s\S]*?)```/g;
+    const fenceRegex = /```([a-zA-Z0-9_-]*)(?:\r?\n|\s+)([\s\S]*?)```/g;
     let lastIndex = 0;
     let match;
 
@@ -121,9 +121,16 @@
       vscode.postMessage({ type: 'applyDiff', code: codeText });
     });
 
+    const createFileBtn = document.createElement('button');
+    createFileBtn.textContent = 'Create File';
+    createFileBtn.addEventListener('click', () => {
+      vscode.postMessage({ type: 'createFile', code: codeText, lang: lang });
+    });
+
     actions.appendChild(copyBtn);
     actions.appendChild(insertBtn);
     actions.appendChild(diffBtn);
+    actions.appendChild(createFileBtn);
 
     header.appendChild(langSpan);
     header.appendChild(actions);
