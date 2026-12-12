@@ -50,13 +50,24 @@ export function sha256(text: string): string {
   return crypto.createHash('sha256').update(text, 'utf8').digest('hex');
 }
 
+const STOPWORDS = new Set([
+  'the', 'and', 'for', 'with', 'that', 'this', 'from', 'what', 'when', 'where',
+  'which', 'who', 'how', 'why', 'are', 'was', 'were', 'been', 'have', 'has',
+  'had', 'will', 'would', 'could', 'should', 'can', 'not', 'but', 'all', 'any',
+  'make', 'create', 'write', 'file', 'today', 'latest', 'current', 'news',
+  'about', 'into', 'your', 'our', 'please', 'tell', 'give', 'show', 'find',
+]);
+
 export function tokenize(text: string): Map<string, number> {
   const counts = new Map<string, number>();
-  const words = text.toLowerCase().match(/[a-z0-9_]{2,}/g);
+  const words = text.toLowerCase().match(/[a-z0-9_]{3,}/g);
   if (!words) {
     return counts;
   }
   for (const w of words) {
+    if (STOPWORDS.has(w)) {
+      continue;
+    }
     counts.set(w, (counts.get(w) ?? 0) + 1);
   }
   return counts;
@@ -267,7 +278,7 @@ export class ProjectRagPipeline {
           score += qCount * (1 + Math.log(cCount));
         }
       }
-      if (score > 0) {
+      if (score >= 1.5) {
         scored.push({
           relativePath: chunk.relativePath,
           startLine: chunk.startLine,

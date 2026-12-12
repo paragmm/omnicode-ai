@@ -253,11 +253,48 @@ function extractFallbackToolCalls(
   while ((match = fenceRegex.exec(text)) !== null) {
     candidates.push(match[1].trim());
   }
-  if (candidates.length === 0 && text.trim().startsWith('{')) {
-    candidates.push(text.trim());
+
+  // Also scan for inline JSON objects like {"name": "web_search", "arguments": {...}}
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '{') {
+      let depth = 0;
+      let inStr = false;
+      let esc = false;
+      for (let j = i; j < text.length; j++) {
+        const ch = text[j];
+        if (esc) {
+          esc = false;
+          continue;
+        }
+        if (ch === '\\' && inStr) {
+          esc = true;
+          continue;
+        }
+        if (ch === '"') {
+          inStr = !inStr;
+          continue;
+        }
+        if (!inStr) {
+          if (ch === '{') depth += 1;
+          else if (ch === '}') {
+            depth -= 1;
+            if (depth === 0) {
+              candidates.push(text.slice(i, j + 1));
+              i = j;
+              break;
+            }
+          }
+        }
+      }
+    }
   }
 
+  const seen = new Set<string>();
   for (const raw of candidates) {
+    if (seen.has(raw)) {
+      continue;
+    }
+    seen.add(raw);
     try {
       const parsed = JSON.parse(raw) as {
         name?: string;

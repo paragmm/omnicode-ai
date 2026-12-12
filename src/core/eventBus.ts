@@ -33,6 +33,7 @@ export interface ActionLogEvent {
   verb: ActionVerb;
   file: string;
   detail?: string;
+  items?: string[];
   isError?: boolean;
 }
 

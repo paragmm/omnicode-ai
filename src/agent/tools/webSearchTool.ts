@@ -19,7 +19,7 @@ export class WebSearchTool implements AgentTool {
     },
   };
 
-  constructor(private readonly fetchImpl: typeof fetch = fetch) { }
+  constructor(private readonly fetchImpl: typeof fetch = fetch) {}
 
   async execute(
     args: Record<string, unknown>,
@@ -81,7 +81,8 @@ export class WebSearchTool implements AgentTool {
         for (const item of (soData.items ?? []).slice(0, 4)) {
           if (item.title && item.link) {
             results.push(
-              `[StackOverflow] ${decodeHtml(item.title)} (score: ${item.score ?? 0
+              `[StackOverflow] ${decodeHtml(item.title)} (score: ${
+                item.score ?? 0
               }${item.is_answered ? ', answered' : ''})\n   URL: ${item.link}`
             );
           }
@@ -105,7 +106,8 @@ export class WebSearchTool implements AgentTool {
         };
         if (ddgData.AbstractText) {
           results.push(
-            `[Summary] ${ddgData.AbstractText}\n   URL: ${ddgData.AbstractURL ?? ''
+            `[Summary] ${ddgData.AbstractText}\n   URL: ${
+              ddgData.AbstractURL ?? ''
             }`
           );
         }
@@ -176,7 +178,7 @@ export class FetchUrlTool implements AgentTool {
     },
   };
 
-  constructor(private readonly fetchImpl: typeof fetch = fetch) { }
+  constructor(private readonly fetchImpl: typeof fetch = fetch) {}
 
   async execute(
     args: Record<string, unknown>,

@@ -73,4 +73,45 @@ describe('OllamaProvider', () => {
     expect(tokens).toEqual(['Hello ', 'world!']);
     expect(completed).toBe('Hello world!');
   });
+
+  it('extracts inline JSON tool calls emitted in text', async () => {
+    const ndjsonChunks = [
+      '{"message":{"content":"### Task\\n{\\"name\\": \\"web_search\\", \\"arguments\\": {\\"query\\": \\"Kolkata news\\"}}"},"done":true}\n',
+    ];
+    const mockFetch = vi.fn(async () =>
+      createStreamResponse(ndjsonChunks)
+    ) as unknown as typeof fetch;
+
+    const provider = new OllamaProvider(() => 'http://localhost:11434', mockFetch);
+    let capturedCalls: unknown[] = [];
+
+    await provider.streamChat(
+      [{ role: 'user', content: 'news' }],
+      'qwen2.5-coder:7b',
+      {
+        onToken: () => {},
+        onToolCalls: (calls) => {
+          capturedCalls = calls;
+        },
+        onComplete: () => {},
+        onError: (err) => {
+          throw err;
+        },
+      },
+      undefined,
+      [
+        {
+          name: 'web_search',
+          description: 'Search web',
+          parameters: { type: 'object', properties: {} },
+        },
+      ]
+    );
+
+    expect(capturedCalls).toHaveLength(1);
+    expect(capturedCalls[0]).toMatchObject({
+      name: 'web_search',
+      arguments: { query: 'Kolkata news' },
+    });
+  });
 });

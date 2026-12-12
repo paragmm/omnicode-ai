@@ -302,6 +302,17 @@ export class ChatViewProvider
           }
           break;
         }
+        case 'openWorkspaceFile': {
+          const rel = (msg.file as string).split(':')[0];
+          const root = vscode.workspace.workspaceFolders?.[0]?.uri;
+          if (root && rel) {
+            const doc = await vscode.workspace.openTextDocument(
+              vscode.Uri.joinPath(root, rel)
+            );
+            await vscode.window.showTextDocument(doc, { preview: true });
+          }
+          break;
+        }
         case 'changeProvider':
           await this.settings.setActiveProvider(msg.provider as ProviderId);
           await this.syncState();
@@ -572,17 +583,15 @@ export class ChatViewProvider
 
       const ragChunks = await this.rag.retrieveHybrid(prompt, 4);
       if (ragChunks.length > 0) {
-        const seenFiles = new Set<string>();
-        for (const chunk of ragChunks) {
-          if (!seenFiles.has(chunk.relativePath)) {
-            seenFiles.add(chunk.relativePath);
-            this.postActionLog(
-              'Read',
-              chunk.relativePath,
-              `RAG lines ${chunk.startLine}-${chunk.endLine}`
-            );
-          }
-        }
+        const seenFiles = Array.from(new Set(ragChunks.map((c) => c.relativePath)));
+        this.postActionLog(
+          'Read',
+          seenFiles.slice(0, 2).join(', ') +
+            (seenFiles.length > 2 ? ` +${seenFiles.length - 2} more` : ''),
+          `RAG (${ragChunks.length} match${ragChunks.length === 1 ? '' : 'es'})`,
+          false,
+          ragChunks.map((c) => `${c.relativePath}:${c.startLine}-${c.endLine}`)
+        );
         const ragText = ragChunks
           .map(
             (c) =>
@@ -610,10 +619,6 @@ export class ChatViewProvider
     const instructions = !customSystemPrompt
       ? await this.rag.loadProjectInstructions()
       : { files: [], combinedText: '' };
-
-    if (instructions.files.length > 0) {
-      this.postActionLog('Read', instructions.files.join(', '), 'Rules & Plans');
-    }
 
     const skillsManager = new SkillsManager();
     const matchedSkills = !customSystemPrompt
@@ -821,7 +826,8 @@ export class ChatViewProvider
     verb: 'Read' | 'Created' | 'Updated' | 'Checked',
     file: string,
     detail?: string,
-    isError = false
+    isError = false,
+    items?: string[]
   ): void {
     void this.view?.webview.postMessage({
       type: 'actionLog',
@@ -829,6 +835,7 @@ export class ChatViewProvider
       file,
       detail,
       isError,
+      items,
     });
   }
 

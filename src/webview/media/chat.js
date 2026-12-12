@@ -752,7 +752,7 @@
         for (const f of files) {
           const row = document.createElement('div');
           row.className = 'staging-file-row';
-          row.innerHTML = `<span>${f.relativePath}</span><span class="staging-delta">+${f.addedLines} -${f.removedLines}</span>`;
+          row.innerHTML = `<span>${f.relativePath}</span><span class="staging-delta"><span class="diff-add">+${f.addedLines}</span> <span class="diff-del">-${f.removedLines}</span></span>`;
           row.addEventListener('click', () => {
             vscode.postMessage({ type: 'openChangedFile', fullPath: f.fullPath });
           });
@@ -831,28 +831,90 @@
       }
       case 'actionLog': {
         clearEmptyState();
-        const row = document.createElement('div');
-        row.className = `action-item${msg.isError ? ' action-error' : ''}`;
 
-        const verb = document.createElement('span');
-        verb.className = 'action-verb';
-        verb.textContent = msg.verb;
+        // Group consecutive actions into a single Antigravity-style collapsible group
+        let group = messagesEl.lastElementChild;
+        if (!group || !group.classList.contains('action-group')) {
+          group = document.createElement('details');
+          group.className = 'action-group';
+          group.open = true;
 
-        const file = document.createElement('span');
-        file.className = 'action-file';
-        file.textContent = msg.file;
-
-        row.appendChild(verb);
-        row.appendChild(file);
-
-        if (msg.detail) {
-          const detail = document.createElement('span');
-          detail.className = 'action-detail';
-          detail.textContent = msg.detail;
-          row.appendChild(detail);
+          const summary = document.createElement('summary');
+          summary.textContent = 'Agent activity';
+          const list = document.createElement('div');
+          list.className = 'action-group-list';
+          group.appendChild(summary);
+          group.appendChild(list);
+          messagesEl.appendChild(group);
         }
 
-        messagesEl.appendChild(row);
+        const list = group.querySelector('.action-group-list');
+        const summary = group.querySelector('summary');
+
+        const appendRow = (verbText, fileText, detailText) => {
+          const row = document.createElement('div');
+          row.className = 'ag-row';
+
+          const verb = document.createElement('span');
+          verb.className = 'ag-verb';
+          verb.textContent = verbText === 'Updated' ? 'Edited' : verbText;
+
+          const extMatch = fileText.match(/\.([a-zA-Z0-9]+)(?::|$)/);
+          const ext = extMatch ? extMatch[1].toUpperCase() : '•';
+          const extBadge = document.createElement('span');
+          extBadge.className = 'ag-ext';
+          extBadge.textContent = ext === 'CSS' ? '{}' : ext.slice(0, 4);
+
+          const file = document.createElement('span');
+          file.className = 'ag-file';
+          file.textContent = fileText;
+
+          row.appendChild(verb);
+          row.appendChild(extBadge);
+          row.appendChild(file);
+
+          if (detailText) {
+            const deltaMatch = detailText.match(/^\+(\d+)\s+-(\d+)$/);
+            if (deltaMatch) {
+              const addSpan = document.createElement('span');
+              addSpan.className = 'diff-add';
+              addSpan.textContent = `+${deltaMatch[1]}`;
+              const delSpan = document.createElement('span');
+              delSpan.className = 'diff-del';
+              delSpan.textContent = `-${deltaMatch[2]}`;
+              row.appendChild(addSpan);
+              row.appendChild(delSpan);
+            } else {
+              const det = document.createElement('span');
+              det.className = 'action-detail';
+              det.textContent = detailText;
+              row.appendChild(det);
+            }
+          }
+
+          row.addEventListener('click', () => {
+            vscode.postMessage({ type: 'openWorkspaceFile', file: fileText });
+          });
+          list.appendChild(row);
+        };
+
+        if (Array.isArray(msg.items) && msg.items.length > 0) {
+          for (const itemText of msg.items) {
+            appendRow(msg.verb, itemText, '');
+          }
+        } else {
+          appendRow(msg.verb, msg.file, msg.detail || '');
+        }
+
+        const count = list.children.length;
+        const verbs = Array.from(
+          new Set(
+            Array.from(list.querySelectorAll('.ag-verb')).map((el) =>
+              el.textContent.toLowerCase()
+            )
+          )
+        );
+        summary.textContent = `${verbs.join(', ')} (${count} ${count === 1 ? 'step' : 'steps'})`;
         messagesEl.scrollTop = messagesEl.scrollHeight;
         break;
       }
