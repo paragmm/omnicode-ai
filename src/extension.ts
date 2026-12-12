@@ -149,6 +149,18 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('omnicode.addSelectionToChat', async () => {
       await chatProvider.addSelectionToChat();
     }),
+    vscode.commands.registerCommand(
+      'omnicode.addResourceToChat',
+      async (uri?: vscode.Uri, selectedUris?: vscode.Uri[]) => {
+        const targets =
+          selectedUris && selectedUris.length > 0
+            ? selectedUris
+            : uri
+            ? [uri]
+            : [];
+        await chatProvider.addResourcesToChat(targets);
+      }
+    ),
     vscode.commands.registerCommand('omnicode.generateCode', async () => {
       await codeGenerator.generateCode();
     }),

@@ -386,28 +386,53 @@
     return uris;
   }
 
-  document.addEventListener('dragover', (e) => {
-    e.preventDefault();
-    if (e.dataTransfer) {
-      e.dataTransfer.dropEffect = 'copy';
-    }
-    document.body.classList.add('drag-over');
-  });
+  window.addEventListener(
+    'dragenter',
+    (e) => {
+      e.preventDefault();
+      if (e.dataTransfer) {
+        e.dataTransfer.dropEffect = 'copy';
+      }
+      document.body.classList.add('drag-over');
+    },
+    true
+  );
 
-  document.addEventListener('dragleave', (e) => {
-    if (e.relatedTarget === null) {
+  window.addEventListener(
+    'dragover',
+    (e) => {
+      e.preventDefault();
+      if (e.dataTransfer) {
+        e.dataTransfer.dropEffect = 'copy';
+      }
+      document.body.classList.add('drag-over');
+    },
+    true
+  );
+
+  window.addEventListener(
+    'dragleave',
+    (e) => {
+      if (e.relatedTarget === null) {
+        document.body.classList.remove('drag-over');
+      }
+    },
+    true
+  );
+
+  window.addEventListener(
+    'drop',
+    (e) => {
+      e.preventDefault();
+      e.stopPropagation();
       document.body.classList.remove('drag-over');
-    }
-  });
-
-  document.addEventListener('drop', (e) => {
-    e.preventDefault();
-    document.body.classList.remove('drag-over');
-    const uris = extractDroppedUris(e.dataTransfer);
-    if (uris.length > 0) {
-      vscode.postMessage({ type: 'dropResources', uris });
-    }
-  });
+      const uris = extractDroppedUris(e.dataTransfer);
+      if (uris.length > 0) {
+        vscode.postMessage({ type: 'dropResources', uris });
+      }
+    },
+    true
+  );
 
   window.addEventListener('message', (event) => {
     const msg = event.data;

@@ -371,6 +371,14 @@ export class ChatViewProvider
     await this.handleUserPrompt(prompt, systemPrompt);
   }
 
+  async addResourcesToChat(uris: vscode.Uri[]): Promise<void> {
+    if (uris.length === 0) {
+      return;
+    }
+    await vscode.commands.executeCommand('omnicode.chatView.focus');
+    await this.handleDroppedResources(uris.map((u) => u.toString()));
+  }
+
   async addSelectionToChat(): Promise<void> {
     const editor = vscode.window.activeTextEditor;
     if (!editor) {

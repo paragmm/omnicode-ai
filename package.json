@@ -63,6 +63,11 @@
           "category": "OmniCode AI"
         },
         {
+          "command": "omnicode.addResourceToChat",
+          "title": "Add to OmniCode Chat",
+          "category": "OmniCode AI"
+        },
+        {
           "command": "omnicode.generateCode",
           "title": "Generate Code",
           "category": "OmniCode AI"
@@ -141,6 +146,12 @@
         }
       ],
       "menus": {
+        "explorer/context": [
+          {
+            "command": "omnicode.addResourceToChat",
+            "group": "omnicode@1"
+          }
+        ],
         "editor/context": [
           {
             "command": "omnicode.generateCode",
