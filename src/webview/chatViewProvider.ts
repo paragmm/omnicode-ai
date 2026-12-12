@@ -442,6 +442,7 @@ export class ChatViewProvider
   private handleDroppedInlineFiles(
     files: Array<{ name: string; content: string }>
   ): void {
+    const insertedRefs: string[] = [];
     for (const f of files) {
       if (!f.name) {
         continue;
@@ -461,13 +462,22 @@ export class ChatViewProvider
           code: trimmed,
         });
       }
+      insertedRefs.push(`@${f.name}`);
       this.postActionLog('Read', f.name, `${lines.length} lines`);
     }
     this.syncMarkedSections();
-    void this.view?.webview.postMessage({ type: 'focusInput' });
+    if (insertedRefs.length > 0) {
+      void this.view?.webview.postMessage({
+        type: 'insertPromptRef',
+        ref: insertedRefs.join(' '),
+      });
+    } else {
+      void this.view?.webview.postMessage({ type: 'focusInput' });
+    }
   }
 
   private async handleDroppedResources(rawUris: string[]): Promise<void> {
+    const insertedRefs: string[] = [];
     for (const raw of rawUris) {
       let uri: vscode.Uri;
       try {
@@ -505,6 +515,7 @@ export class ChatViewProvider
             });
           }
           this.postActionLog('Read', id, `${files.length} files`);
+          insertedRefs.push(`@${id}`);
         } else {
           const bytes = await vscode.workspace.fs.readFile(uri);
           const rawText = Buffer.from(bytes).toString('utf8');
@@ -524,6 +535,7 @@ export class ChatViewProvider
             });
           }
           this.postActionLog('Read', rel, `${lines.length} lines`);
+          insertedRefs.push(`@${rel}`);
         }
       } catch {
         // Ignore inaccessible dropped items
@@ -531,7 +543,14 @@ export class ChatViewProvider
     }
 
     this.syncMarkedSections();
-    void this.view?.webview.postMessage({ type: 'focusInput' });
+    if (insertedRefs.length > 0) {
+      void this.view?.webview.postMessage({
+        type: 'insertPromptRef',
+        ref: insertedRefs.join(' '),
+      });
+    } else {
+      void this.view?.webview.postMessage({ type: 'focusInput' });
+    }
   }
 
   syncContext(): void {
