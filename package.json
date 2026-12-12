@@ -75,6 +75,11 @@
           "category": "OmniCode AI"
         },
         {
+          "command": "omnicode.viewRagIndex",
+          "title": "View RAG Index",
+          "category": "OmniCode AI"
+        },
+        {
           "command": "omnicode.acceptDiff",
           "title": "Accept Suggested Changes",
           "category": "OmniCode AI",

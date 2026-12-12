@@ -8,8 +8,14 @@ import { RunCommandTool } from './agent/tools/runCommandTool';
 import { ListDirTool, SearchFilesTool } from './agent/tools/searchWorkspaceTool';
 import { FetchUrlTool, WebSearchTool } from './agent/tools/webSearchTool';
 import { WriteArtifactTool, UpdateStepsTool } from './agent/tools/artifactTools';
+import {
+  FindDefinitionTool,
+  FindReferencesTool,
+  GetFileSymbolsTool,
+} from './agent/tools/symbolTools';
 import { WriteFileTool } from './agent/tools/writeFileTool';
 import { ProviderId, SettingsManager } from './config/settingsManager';
+import { Embedder } from './context/embedder';
 import { ProjectRagPipeline } from './context/ragPipeline';
 import { TypedEventBus } from './core/eventBus';
 import { ExtensionLogger } from './core/logger';
@@ -41,11 +47,17 @@ export function activate(context: vscode.ExtensionContext): void {
   toolRegistry.register(new FetchUrlTool());
   toolRegistry.register(new UpdateStepsTool());
   toolRegistry.register(new WriteArtifactTool());
+  toolRegistry.register(new GetFileSymbolsTool());
+  toolRegistry.register(new FindDefinitionTool());
+  toolRegistry.register(new FindReferencesTool());
 
   const agentLoop = new AgentLoop(toolRegistry, eventBus, approvalGate);
   const settings = new SettingsManager(context);
   const router = new ProviderRouter(settings);
-  const rag = new ProjectRagPipeline();
+  const embedder = new Embedder({
+    getOllamaBaseUrl: () => settings.getOllamaBaseUrl(),
+  });
+  const rag = new ProjectRagPipeline(embedder);
   void rag.indexWorkspace();
   const diffProvider = new DiffContentProvider();
   const codeGenerator = new CodeGenerator(router, diffProvider);
@@ -153,6 +165,16 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand('omnicode.configureApiKey', async () => {
       await settings.manageApiKeysAndEndpoints();
+    }),
+    vscode.commands.registerCommand('omnicode.viewRagIndex', async () => {
+      if (rag.stats.files === 0) {
+        await rag.indexWorkspace();
+      }
+      const doc = await vscode.workspace.openTextDocument({
+        content: rag.getIndexReport(),
+        language: 'markdown',
+      });
+      await vscode.window.showTextDocument(doc, { preview: true });
     })
   );
 }

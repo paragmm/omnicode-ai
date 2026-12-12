@@ -25,7 +25,16 @@
   const contextChipsEl = document.getElementById('contextChips');
   const markedChipsEl = document.getElementById('markedChips');
   const promptInput = document.getElementById('promptInput');
+  const slashMenu = document.getElementById('slashMenu');
   const sendBtn = document.getElementById('sendBtn');
+
+  const SLASH_COMMANDS = [
+    { cmd: '/plan', desc: 'Switch to Planning mode and draft plan' },
+    { cmd: '/fix', desc: 'Find and fix active workspace errors' },
+    { cmd: '/test', desc: 'Generate unit tests for active file' },
+    { cmd: '/compact', desc: 'Summarize and compact chat history' },
+    { cmd: '/clear', desc: 'Start a fresh chat session' },
+  ];
 
   let isStreaming = false;
   let currentAssistantBody = null;
@@ -201,11 +210,39 @@
   function sendPrompt() {
     const text = promptInput.value.trim();
     if (!text || isStreaming) return;
+    slashMenu.classList.add('hidden');
     promptInput.value = '';
     promptInput.style.height = 'auto';
+
+    if (text === '/clear') {
+      vscode.postMessage({ type: 'newSession' });
+      return;
+    }
+    if (text.startsWith('/plan')) {
+      modeSelect.value = 'planning';
+      vscode.postMessage({ type: 'changeMode', mode: 'planning' });
+      const rest = text.replace(/^\/plan\s*/, '').trim();
+      if (!rest) return;
+      vscode.postMessage({ type: 'sendPrompt', prompt: rest });
+      return;
+    }
+    if (text === '/compact') {
+      vscode.postMessage({
+        type: 'sendPrompt',
+        prompt: 'Summarize our conversation so far into concise bullet points so we can continue cleanly.',
+      });
+      return;
+    }
+    const expanded =
+      text === '/fix'
+        ? 'Check diagnostics and fix all errors in the active file.'
+        : text === '/test'
+        ? 'Generate comprehensive unit tests for the active file.'
+        : text;
+
     vscode.postMessage({
       type: 'sendPrompt',
-      prompt: text,
+      prompt: expanded,
       provider: providerSelect.value,
       model: modelSelect.value,
     });
@@ -214,6 +251,28 @@
   promptInput.addEventListener('input', () => {
     promptInput.style.height = 'auto';
     promptInput.style.height = Math.min(promptInput.scrollHeight, 150) + 'px';
+
+    const val = promptInput.value;
+    if (val.startsWith('/') && !val.includes('\n') && !val.includes(' ')) {
+      const matches = SLASH_COMMANDS.filter((c) => c.cmd.startsWith(val.toLowerCase()));
+      if (matches.length > 0) {
+        slashMenu.innerHTML = '';
+        for (const m of matches) {
+          const item = document.createElement('div');
+          item.className = 'slash-item';
+          item.innerHTML = `<span class="slash-cmd">${m.cmd}</span><span class="slash-desc">${m.desc}</span>`;
+          item.addEventListener('click', () => {
+            promptInput.value = m.cmd + ' ';
+            slashMenu.classList.add('hidden');
+            promptInput.focus();
+          });
+          slashMenu.appendChild(item);
+        }
+        slashMenu.classList.remove('hidden');
+        return;
+      }
+    }
+    slashMenu.classList.add('hidden');
   });
 
   sendBtn.addEventListener('click', sendPrompt);

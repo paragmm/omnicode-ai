@@ -16,6 +16,9 @@ const READ_ONLY_TOOLS = new Set([
   'search_files',
   'web_search',
   'fetch_url',
+  'get_file_symbols',
+  'find_definition',
+  'find_references',
 ]);
 
 const PLANNING_TOOLS = new Set([

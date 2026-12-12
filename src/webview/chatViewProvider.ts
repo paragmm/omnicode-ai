@@ -13,6 +13,7 @@ import {
   getEditorContext,
 } from '../context/editorContext';
 import { ProjectRagPipeline } from '../context/ragPipeline';
+import { SkillsManager } from '../context/skillsManager';
 import { getWorkspaceContextForPrompt } from '../context/workspaceContext';
 import { TypedEventBus } from '../core/eventBus';
 import { ExtensionLogger } from '../core/logger';
@@ -534,7 +535,7 @@ export class ChatViewProvider
         }
       }
 
-      const ragChunks = this.rag.retrieve(prompt, 4);
+      const ragChunks = await this.rag.retrieveHybrid(prompt, 4);
       if (ragChunks.length > 0) {
         const seenFiles = new Set<string>();
         for (const chunk of ragChunks) {
@@ -571,6 +572,29 @@ export class ChatViewProvider
       }
     }
 
+    const instructions = !customSystemPrompt
+      ? await this.rag.loadProjectInstructions()
+      : { files: [], combinedText: '' };
+
+    if (instructions.files.length > 0) {
+      this.postActionLog('Read', instructions.files.join(', '), 'Rules & Plans');
+    }
+
+    const skillsManager = new SkillsManager();
+    const matchedSkills = !customSystemPrompt
+      ? await skillsManager.loadMatchingSkills(prompt)
+      : [];
+    if (matchedSkills.length > 0) {
+      this.postActionLog(
+        'Read',
+        matchedSkills.map((s) => s.relativePath).join(', '),
+        'Skills'
+      );
+    }
+    const skillsText = matchedSkills
+      .map((s) => `### Skill (${s.name}):\n${s.content}`)
+      .join('\n\n');
+
     const effectiveMode = modeOverride ?? this.activeMode;
     const modeInstruction =
       effectiveMode === 'planning'
@@ -584,9 +608,15 @@ export class ChatViewProvider
       [
         'You are OmniCode AI, an autonomous coding agent inside VS Code.',
         modeInstruction,
-        'You have tools to read files (`read_file`), list/search the workspace (`list_dir`, `search_files`), edit or create files (`edit_file`, `write_file`), search the internet (`web_search`, `fetch_url`), manage steps/artifacts (`update_steps`, `write_artifact`), and run terminal commands (`run_command`).',
+        'You have tools to read files (`read_file`), list/search the workspace (`list_dir`, `search_files`), edit or create files (`edit_file`, `write_file`), search the internet (`web_search`, `fetch_url`), manage steps/artifacts (`update_steps`, `write_artifact`), look up LSP symbols (`get_file_symbols`, `find_definition`, `find_references`), and run terminal commands (`run_command`).',
         'If you output code blocks directly without using tools, use `### path/to/file.ext` followed by a fenced code block.',
-      ].join(' ');
+        instructions.combinedText
+          ? `\nFollow these project rules, instructions, and plans:\n${instructions.combinedText}`
+          : '',
+        skillsText ? `\nActive Skills:\n${skillsText}` : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
 
     const enrichedUserMessage =
       contextSections.length > 0 && !customSystemPrompt
@@ -880,6 +910,7 @@ export class ChatViewProvider
   </div>
 
   <div class="composer">
+    <div id="slashMenu" class="slash-menu hidden"></div>
     <div class="composer-card">
       <div id="contextChips" class="context-chips"></div>
       <div id="markedChips" class="marked-chips"></div>

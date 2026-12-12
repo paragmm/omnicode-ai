@@ -1,4 +1,8 @@
+import * as crypto from 'crypto';
+import * as fs from 'fs/promises';
+import * as path from 'path';
 import * as vscode from 'vscode';
+import { cosineSimilarity, Embedder } from './embedder';
 
 export interface RagChunk {
   relativePath: string;
@@ -6,6 +10,7 @@ export interface RagChunk {
   endLine: number;
   content: string;
   tokens: Map<string, number>;
+  embedding?: number[];
 }
 
 export interface RetrievedChunk {
@@ -21,12 +26,29 @@ export interface ProjectInstructions {
   combinedText: string;
 }
 
+interface SerializedRagIndex {
+  version: 1;
+  fileHashes: Record<string, string>;
+  chunks: Array<{
+    relativePath: string;
+    startLine: number;
+    endLine: number;
+    content: string;
+    embedding?: number[];
+  }>;
+}
+
 const SOURCE_GLOB = '**/*.{ts,tsx,js,jsx,py,html,css,scss,json,md,go,java,rs}';
-const EXCLUDE_GLOB = '**/{node_modules,dist,out,.git,.vscode-test,coverage}/**';
+const EXCLUDE_GLOB =
+  '**/{node_modules,dist,out,.git,.vscode-test,coverage,.omnicode}/**';
 const MAX_INDEX_FILES = 120;
 const CHUNK_LINES = 60;
 const CHUNK_OVERLAP = 10;
 const MAX_INSTRUCTION_CHARS = 4500;
+
+export function sha256(text: string): string {
+  return crypto.createHash('sha256').update(text, 'utf8').digest('hex');
+}
 
 export function tokenize(text: string): Map<string, number> {
   const counts = new Map<string, number>();
@@ -40,10 +62,7 @@ export function tokenize(text: string): Map<string, number> {
   return counts;
 }
 
-export function chunkText(
-  relativePath: string,
-  text: string
-): RagChunk[] {
+export function chunkText(relativePath: string, text: string): RagChunk[] {
   const lines = text.split(/\r?\n/);
   const chunks: RagChunk[] = [];
   const step = Math.max(1, CHUNK_LINES - CHUNK_OVERLAP);
@@ -70,10 +89,66 @@ export function chunkText(
 
 export class ProjectRagPipeline {
   private chunks: RagChunk[] = [];
+  private fileHashes = new Map<string, string>();
   private indexedFileCount = 0;
 
-  get stats(): { files: number; chunks: number } {
-    return { files: this.indexedFileCount, chunks: this.chunks.length };
+  constructor(private readonly embedder?: Embedder) {}
+
+  get stats(): { files: number; chunks: number; embeddedChunks: number } {
+    const embeddedChunks = this.chunks.filter((c) => Boolean(c.embedding)).length;
+    return {
+      files: this.indexedFileCount,
+      chunks: this.chunks.length,
+      embeddedChunks,
+    };
+  }
+
+  private getIndexFilePath(): string | undefined {
+    const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    return root ? path.join(root, '.omnicode', 'rag-index.json') : undefined;
+  }
+
+  async loadFromDisk(indexPath?: string): Promise<boolean> {
+    const target = indexPath ?? this.getIndexFilePath();
+    if (!target) {
+      return false;
+    }
+    try {
+      const raw = await fs.readFile(target, 'utf8');
+      const parsed = JSON.parse(raw) as SerializedRagIndex;
+      if (parsed.version !== 1 || !Array.isArray(parsed.chunks)) {
+        return false;
+      }
+      this.fileHashes = new Map(Object.entries(parsed.fileHashes ?? {}));
+      this.chunks = parsed.chunks.map((c) => ({
+        ...c,
+        tokens: tokenize(`${c.relativePath} ${c.content}`),
+      }));
+      this.indexedFileCount = this.fileHashes.size;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async saveToDisk(indexPath?: string): Promise<void> {
+    const target = indexPath ?? this.getIndexFilePath();
+    if (!target) {
+      return;
+    }
+    const payload: SerializedRagIndex = {
+      version: 1,
+      fileHashes: Object.fromEntries(this.fileHashes.entries()),
+      chunks: this.chunks.map((c) => ({
+        relativePath: c.relativePath,
+        startLine: c.startLine,
+        endLine: c.endLine,
+        content: c.content,
+        ...(c.embedding ? { embedding: c.embedding } : {}),
+      })),
+    };
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    await fs.writeFile(target, JSON.stringify(payload), 'utf8');
   }
 
   async indexWorkspace(): Promise<{ files: number; chunks: number }> {
@@ -82,13 +157,25 @@ export class ProjectRagPipeline {
       return { files: 0, chunks: 0 };
     }
 
+    await this.loadFromDisk();
+
     const uris = await vscode.workspace.findFiles(
       SOURCE_GLOB,
       EXCLUDE_GLOB,
       MAX_INDEX_FILES
     );
 
+    const existingByFile = new Map<string, RagChunk[]>();
+    for (const c of this.chunks) {
+      const arr = existingByFile.get(c.relativePath) ?? [];
+      arr.push(c);
+      existingByFile.set(c.relativePath, arr);
+    }
+
     const nextChunks: RagChunk[] = [];
+    const nextHashes = new Map<string, string>();
+    let changed = false;
+
     for (const uri of uris) {
       try {
         const bytes = await vscode.workspace.fs.readFile(uri);
@@ -97,15 +184,36 @@ export class ProjectRagPipeline {
           continue;
         }
         const rel = vscode.workspace.asRelativePath(uri, false);
-        nextChunks.push(...chunkText(rel, text));
+        const hash = sha256(text);
+        nextHashes.set(rel, hash);
+
+        if (this.fileHashes.get(rel) === hash && existingByFile.has(rel)) {
+          nextChunks.push(...existingByFile.get(rel)!);
+          continue;
+        }
+
+        changed = true;
+        const fileChunks = chunkText(rel, text);
+        if (this.embedder) {
+          for (const ch of fileChunks) {
+            ch.embedding = await this.embedder.embed(ch.content);
+          }
+        }
+        nextChunks.push(...fileChunks);
       } catch {
         // Ignore unreadable files
       }
     }
 
     this.chunks = nextChunks;
+    this.fileHashes = nextHashes;
     this.indexedFileCount = uris.length;
-    return this.stats;
+
+    if (changed) {
+      await this.saveToDisk().catch(() => {});
+    }
+
+    return { files: this.indexedFileCount, chunks: this.chunks.length };
   }
 
   async updateFile(uri: vscode.Uri): Promise<void> {
@@ -116,7 +224,8 @@ export class ProjectRagPipeline {
     if (
       rel.includes('node_modules') ||
       rel.includes('/dist/') ||
-      rel.includes('\\dist\\')
+      rel.includes('\\dist\\') ||
+      rel.includes('.omnicode')
     ) {
       return;
     }
@@ -126,11 +235,21 @@ export class ProjectRagPipeline {
       const bytes = await vscode.workspace.fs.readFile(uri);
       const text = Buffer.from(bytes).toString('utf8');
       if (text.length <= 200_000) {
-        this.chunks.push(...chunkText(rel, text));
+        const hash = sha256(text);
+        this.fileHashes.set(rel, hash);
+        const fileChunks = chunkText(rel, text);
+        if (this.embedder) {
+          for (const ch of fileChunks) {
+            ch.embedding = await this.embedder.embed(ch.content);
+          }
+        }
+        this.chunks.push(...fileChunks);
       }
     } catch {
-      // File may have been deleted
+      this.fileHashes.delete(rel);
     }
+    this.indexedFileCount = this.fileHashes.size;
+    await this.saveToDisk().catch(() => {});
   }
 
   retrieve(query: string, topK = 4): RetrievedChunk[] {
@@ -163,6 +282,79 @@ export class ProjectRagPipeline {
     return scored.slice(0, topK);
   }
 
+  async retrieveHybrid(query: string, topK = 4): Promise<RetrievedChunk[]> {
+    const bm25Hits = this.retrieve(query, topK * 2);
+    if (!this.embedder || this.chunks.every((c) => !c.embedding)) {
+      return bm25Hits.slice(0, topK);
+    }
+
+    const queryVec = await this.embedder.embed(query);
+    if (!queryVec) {
+      return bm25Hits.slice(0, topK);
+    }
+
+    const vecScored = this.chunks
+      .filter((c) => Boolean(c.embedding))
+      .map((c) => ({
+        chunk: c,
+        sim: cosineSimilarity(queryVec, c.embedding!),
+      }))
+      .sort((a, b) => b.sim - a.sim)
+      .slice(0, topK * 2);
+
+    const rrf = new Map<string, { item: RetrievedChunk; score: number }>();
+    const addRank = (
+      list: Array<{
+        relativePath: string;
+        startLine: number;
+        endLine: number;
+        content: string;
+      }>,
+      weight: number
+    ) => {
+      list.forEach((item, idx) => {
+        const key = `${item.relativePath}:${item.startLine}`;
+        const existing = rrf.get(key) ?? {
+          item: { ...item, score: 0 },
+          score: 0,
+        };
+        existing.score += weight * (1 / (60 + idx + 1));
+        existing.item.score = existing.score;
+        rrf.set(key, existing);
+      });
+    };
+
+    addRank(
+      vecScored.map((v) => v.chunk),
+      0.7
+    );
+    addRank(bm25Hits, 0.3);
+
+    return Array.from(rrf.values())
+      .map((v) => v.item)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, topK);
+  }
+
+  getIndexReport(): string {
+    const { files, chunks, embeddedChunks } = this.stats;
+    const fileLines = Array.from(this.fileHashes.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([file, hash]) => `- \`${file}\` (\`${hash.slice(0, 10)}\`)`);
+
+    return [
+      '# OmniCode AI — Project RAG Index',
+      '',
+      `- **Indexed Files:** ${files}`,
+      `- **Total Chunks:** ${chunks}`,
+      `- **Vector-Embedded Chunks:** ${embeddedChunks}`,
+      `- **Persistence:** \`.omnicode/rag-index.json\``,
+      '',
+      '## Files',
+      ...(fileLines.length > 0 ? fileLines : ['_No files indexed yet._']),
+    ].join('\n');
+  }
+
   async loadProjectInstructions(): Promise<ProjectInstructions> {
     const folders = vscode.workspace.workspaceFolders;
     if (!folders || folders.length === 0) {
@@ -170,6 +362,8 @@ export class ProjectRagPipeline {
     }
 
     const patterns = [
+      '.omnicode/rules/**/*.md',
+      '.agents/rules/**/*.md',
       '.plans/**/*.md',
       '*plan*.md',
       '*rule*.md',

@@ -456,8 +456,48 @@ body {
 }
 
 .composer {
+  position: relative;
   padding: 8px 10px 10px;
   background-color: var(--vscode-sideBar-background);
+}
+
+.slash-menu {
+  position: absolute;
+  bottom: 100%;
+  left: 10px;
+  right: 10px;
+  margin-bottom: 4px;
+  background-color: var(--vscode-editor-background);
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 8px;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 20;
+}
+
+.slash-item {
+  display: flex;
+  justify-content: space-between;
+  padding: 5px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.slash-item:hover {
+  background-color: var(--vscode-list-hoverBackground);
+}
+
+.slash-cmd {
+  font-weight: 600;
+  color: var(--vscode-textLink-foreground);
+}
+
+.slash-desc {
+  color: var(--vscode-descriptionForeground);
+  font-size: 11px;
 }
 
 .composer-card {
