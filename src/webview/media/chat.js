@@ -350,18 +350,21 @@
     }
 
     if (uris.length === 0) {
-      const resourceUrls = dataTransfer.getData('resourceurls');
-      if (resourceUrls) {
-        try {
-          const parsed = JSON.parse(resourceUrls);
-          if (Array.isArray(parsed)) {
-            for (const u of parsed) {
-              if (typeof u === 'string') uris.push(u);
+      for (const jsonKey of ['resourceurls', 'codefiles']) {
+        const rawJson = dataTransfer.getData(jsonKey);
+        if (rawJson) {
+          try {
+            const parsed = JSON.parse(rawJson);
+            if (Array.isArray(parsed)) {
+              for (const u of parsed) {
+                if (typeof u === 'string') uris.push(u);
+              }
             }
+          } catch {
+            // Ignore malformed JSON
           }
-        } catch {
-          // Ignore malformed resourceurls
         }
+        if (uris.length > 0) break;
       }
     }
 
@@ -422,13 +425,30 @@
 
   window.addEventListener(
     'drop',
-    (e) => {
+    async (e) => {
       e.preventDefault();
       e.stopPropagation();
       document.body.classList.remove('drag-over');
       const uris = extractDroppedUris(e.dataTransfer);
       if (uris.length > 0) {
         vscode.postMessage({ type: 'dropResources', uris });
+        return;
+      }
+      if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
+        const inlineFiles = [];
+        for (const file of e.dataTransfer.files) {
+          if (file.size <= 100_000) {
+            try {
+              const content = await file.text();
+              inlineFiles.push({ name: file.name, content });
+            } catch {
+              // Ignore unreadable file
+            }
+          }
+        }
+        if (inlineFiles.length > 0) {
+          vscode.postMessage({ type: 'dropInlineFiles', files: inlineFiles });
+        }
       }
     },
     true

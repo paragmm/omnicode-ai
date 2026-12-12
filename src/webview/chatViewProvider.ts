@@ -337,6 +337,11 @@ export class ChatViewProvider
         case 'dropResources':
           await this.handleDroppedResources(msg.uris as string[]);
           break;
+        case 'dropInlineFiles':
+          this.handleDroppedInlineFiles(
+            msg.files as Array<{ name: string; content: string }>
+          );
+          break;
         case 'stop':
           this.activeAbortController?.abort();
           break;
@@ -432,6 +437,34 @@ export class ChatViewProvider
             : `${s.relativePath}:${s.startLine}-${s.endLine}`,
       })),
     });
+  }
+
+  private handleDroppedInlineFiles(
+    files: Array<{ name: string; content: string }>
+  ): void {
+    for (const f of files) {
+      if (!f.name) {
+        continue;
+      }
+      const lines = f.content.split(/\r?\n/);
+      const trimmed =
+        f.content.length > 4000
+          ? `${f.content.slice(0, 4000)}\n... [truncated]`
+          : f.content;
+      if (!this.markedSections.some((s) => s.id === f.name)) {
+        this.markedSections.push({
+          id: f.name,
+          relativePath: f.name,
+          startLine: 1,
+          endLine: lines.length,
+          languageId: '',
+          code: trimmed,
+        });
+      }
+      this.postActionLog('Read', f.name, `${lines.length} lines`);
+    }
+    this.syncMarkedSections();
+    void this.view?.webview.postMessage({ type: 'focusInput' });
   }
 
   private async handleDroppedResources(rawUris: string[]): Promise<void> {
