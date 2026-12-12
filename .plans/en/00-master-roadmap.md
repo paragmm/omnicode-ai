@@ -1,57 +1,98 @@
-# OmniCode AI → Complete Antigravity Clone: Master Roadmap
+# OmniCode AI → Complete Antigravity Clone: Master Architecture & Roadmap
 
 > **Project:** OmniCode AI (`omnicode-ai`)
 > **Developer:** Parag Dhali
-> **Goal:** Evolve OmniCode AI from a multi-provider AI coding assistant into a **complete, production-grade Google Antigravity IDE clone** inside Visual Studio Code — featuring an autonomous multi-step tool-calling agent, Planning & Fast modes, Artifacts & live task checklists, hybrid vector RAG + symbol graph, inline `Ctrl+I` editing, MCP server support, and subagent orchestration.
+> **Goal:** Evolve OmniCode AI into a **large-scale, modular, enterprise-grade Google Antigravity IDE clone** inside Visual Studio Code — built with clean layered boundaries, a typed Event Bus, a native tool-calling Agent Runtime, Planning/Fast modes, Artifacts, Hybrid RAG + LSP Symbol Graph, Web Research, Inline `Ctrl+I` editing, MCP servers, and Subagents.
 
 ---
 
-## 1. Current Baseline (Already Implemented)
+## 1. Architectural Analysis & Modular Design Principles
 
-Before starting Phase 1, the following foundation is already built and verified in this repository:
+To scale cleanly without turning `extension.ts` or `chatViewProvider.ts` into monoliths, the codebase follows a **strict 4-layer modular architecture**:
 
-- **Multi-Provider LLM Engine:** `OllamaProvider`, `OpenAICompatibleProvider` (OpenAI / OpenRouter / Groq / LM Studio), `AnthropicProvider`, and `GeminiProvider` with live model discovery and streaming cancellation (`AbortSignal`).
-- **Secure Configuration:** VS Code `SecretStorage` API key manager and endpoint editor (`SettingsManager`).
-- **Antigravity-Style Sidebar UI:** Topbar with Sessions Drawer (`☰`), `+ New` chat, per-workspace session persistence, composer card with `+` attach, `⚙` API manager, provider/model selectors, and compact **Agent Action Log** (`Read`, `Created`, `Updated`, `Checked`).
-- **Context & Safety:** `Ctrl+L` multi-section code marking (`file:start-end`), drag & drop / `+` file & folder attachment, pre-modify `vscode.diff` preview, keyword RAG indexer, and `.md` rules/plans loader.
-- **Core Workflows:** `Ctrl+Shift+I` code generation, `QuickFix` debugger assistant, and framework-aware unit test generator.
+1. **Thin UI / Transport Layer (`src/webview/`):**
+   - `ChatViewProvider` acts **only** as an RPC bridge (`postMessage` ↔ `TypedEventBus`). Zero LLM, filesystem, or RAG logic lives in the Webview host.
+   - Frontend Webview UI (`src/webview/ui/`) is modularized into independent TypeScript components (`ActionTimeline`, `ArtifactCard`, `Composer`, `SessionsDrawer`, `DiffStagingBar`) bundled with `esbuild`.
+2. **Application & Feature Services (`src/features/`, `src/artifacts/`):**
+   - Independent, testable workflows: `InlineEditController`, `ChangeStagingManager`, `DebuggerAssistant`, `TestGenerator`, `ArtifactManager`.
+3. **Agent Runtime & Context Engine (`src/agent/`, `src/context/`, `src/mcp/`):**
+   - `AgentLoop` orchestrates multi-step reasoning, tool execution, approval gates, and token-budget compaction.
+   - `ToolRegistry` dynamically registers built-in tools (`FS`, `Search`, `Web`, `Terminal`, `LSP Symbols`) alongside external `MCP` tools.
+4. **Core Infrastructure & Providers (`src/core/`, `src/providers/`, `src/config/`):**
+   - `ServiceRegistry` (dependency injection), `TypedEventBus` (live timeline & UI updates), `ExtensionLogger` (VS Code `OutputChannel`), `SecretStorage` key manager, and unified `LLMProvider` adapters with retry/rate-limit handling.
 
 ---
 
-## 2. Target Antigravity Clone Architecture
+## 2. Target Large-Scale Directory Structure
 
 ```text
-+------------------------------------------------------------------------+
-|                  VS Code UI (Sidebar Webview + Editor)                 |
-|  +------------------------------+  +--------------------------------+  |
-|  | Antigravity Chat & Artifacts |  | Inline Ctrl+I + Multi-File Diff|  |
-|  | (Planning/Fast, Steps, Logs) |  | (Accept/Reject Hunks, QuickFix)|  |
-|  +--------------+---------------+  +---------------+----------------+  |
-+-----------------|----------------------------------|-------------------+
-                  | postMessage RPC                  | VS Code API
-                  v                                  v
-+------------------------------------------------------------------------+
-|                    Agent Runtime & Orchestrator                        |
-|  +------------------------------------------------------------------+  |
-|  |  Multi-Step ReAct / Tool-Calling Loop (Planning & Fast Modes)    |  |
-|  +--------+---------------------+----------------------+------------+  |
-|           |                     |                      |               |
-|  +--------v--------+   +--------v--------+   +---------v------------+  |
-|  | Native Toolset  |   | Hybrid RAG +    |   | MCP Client &         |  |
-|  | (FS, Search,    |   | LSP Symbol Graph|   | Subagent Manager     |  |
-|  |  Web, Terminal) |   | (.omnicode/)    |   | (Research/Review)    |  |
-|  +-----------------+   +-----------------+   +----------------------+  |
-+------------------------------------------------------------------------+
+omnicode-ai/
+├── src/
+│   ├── extension.ts                     # Minimal bootstrap: wires ServiceRegistry & commands
+│   ├── core/
+│   │   ├── serviceRegistry.ts           # Dependency injection container
+│   │   ├── eventBus.ts                  # Typed pub/sub for live timeline, steps & focus
+│   │   ├── logger.ts                    # Structured OutputChannel logger
+│   │   └── errors.ts                    # Typed error hierarchy (Offline, Auth, Tool, Abort)
+│   ├── config/
+│   │   └── settingsManager.ts           # SecretStorage API keys + workspace/global settings
+│   ├── providers/
+│   │   ├── baseProvider.ts              # Unified LLM + ToolCall + Embedding interfaces
+│   │   ├── capabilityMatrix.ts          # Model capabilities (tools, vision, context window)
+│   │   ├── ollamaProvider.ts            # Local Ollama chat, tools & embeddings
+│   │   ├── cloudProvider.ts             # OpenAI-compat, Anthropic & Gemini adapters
+│   │   └── providerRouter.ts            # Routing, retries & fallback handling
+│   ├── agent/
+│   │   ├── agentLoop.ts                 # Multi-step ReAct loop (Planning / Fast / Ask)
+│   │   ├── toolRegistry.ts              # Unified registry for native + MCP tools
+│   │   ├── approvalGate.ts              # User confirmation for Terminal & Diff edits
+│   │   ├── contextCompactor.ts          # Summarizes long histories to fit token limits
+│   │   ├── subagentManager.ts           # Isolated background subagents (research/review)
+│   │   └── tools/                       # One module per tool (read, write, edit, search, web, cmd)
+│   ├── context/
+│   │   ├── ragPipeline.ts               # Persistent hybrid vector + BM25 RAG
+│   │   ├── embedder.ts                  # Ollama / Cloud embedding generator
+│   │   ├── symbolResolver.ts            # VS Code LSP symbols, definitions & references
+│   │   ├── skillsManager.ts             # .omnicode/rules/*.md & SKILL.md loader
+│   │   ├── editorContext.ts             # Active file & selection snapshot
+│   │   └── diagnosticsReader.ts         # VS Code Problems panel reader
+│   ├── artifacts/
+│   │   └── artifactManager.ts           # implementation_plan.md, task.md, walkthrough.md
+│   ├── features/
+│   │   ├── codeGenerator.ts             # DiffContentProvider & Ctrl+Shift+I
+│   │   ├── inlineEditController.ts      # Ctrl+I in-editor streaming diff widget
+│   │   ├── changeStagingManager.ts      # Multi-file change queue (Accept/Reject All)
+│   │   ├── debuggerAssistant.ts         # QuickFix lightbulb & diagnostics fixer
+│   │   └── testGenerator.ts             # Framework-aware unit test suite generator
+│   ├── mcp/
+│   │   ├── mcpManager.ts                # stdio/SSE client for .omnicode/mcp.json
+│   │   └── mcpToolAdapter.ts            # Bridges MCP tools into ToolRegistry
+│   └── webview/
+│       ├── chatViewProvider.ts          # Thin WebviewViewProvider ↔ EventBus bridge
+│       └── ui/                          # Modular Webview TypeScript components (esbuild)
+├── .omnicode/                           # Per-workspace runtime data (gitignored)
+│   ├── rag-index.json                   # Persistent SHA-256 + vector RAG cache
+│   ├── artifacts/<session-id>/          # Plans, task checklists & walkthroughs
+│   ├── rules/*.md                       # Always-on project rules
+│   ├── skills/<name>/SKILL.md           # On-demand domain skills
+│   └── mcp.json                         # External MCP server definitions
+└── src/test/                            # Unit (Vitest) + E2E (@vscode/test-electron)
 ```
 
 ---
 
-## 3. Step-by-Step Phase Index
+## 3. Arranged Step-by-Step Execution Plan
 
-| Phase | Document | Focus |
-| :--- | :--- | :--- |
-| **Phase 1** | [01-phase-agent-loop-and-tools.md](./01-phase-agent-loop-and-tools.md) | Autonomous ReAct tool-calling loop, native FS/search/web-research/terminal tools, live execution timeline & approval gates |
-| **Phase 2** | [02-phase-planning-fast-modes-and-artifacts.md](./02-phase-planning-fast-modes-and-artifacts.md) | Planning vs. Fast mode, live step checklists, interactive Artifacts (`Proceed` button) |
-| **Phase 3** | [03-phase-deep-context-rag-and-symbols.md](./03-phase-deep-context-rag-and-symbols.md) | Persistent hybrid embedding+BM25 RAG, LSP symbol graph, Skills & Slash Commands |
-| **Phase 4** | [04-phase-inline-edit-and-terminal-agent.md](./04-phase-inline-edit-and-terminal-agent.md) | Inline `Ctrl+I` editor widget, multi-file diff staging, safe terminal runner |
-| **Phase 5** | [05-phase-mcp-subagents-and-polish.md](./05-phase-mcp-subagents-and-polish.md) | MCP server integration, background subagents, E2E test suite & release packaging |
+### Stage 0: Modular Foundation Refactor (Pre-Phase 1)
+- Extract `src/core/eventBus.ts`, `src/core/serviceRegistry.ts`, and `src/core/logger.ts`.
+- Refactor `ChatViewProvider` into a thin EventBus-driven bridge and split Webview scripts into `src/webview/ui/` compiled via `esbuild.js`.
+
+### Stages 1–5: Detailed Phase Documents
+
+| Stage | Document | Modules Owned | Key Deliverables |
+| :--- | :--- | :--- | :--- |
+| **Phase 1** | [01-phase-agent-loop-and-tools.md](./01-phase-agent-loop-and-tools.md) | `src/agent/`, `src/providers/` | Tool-calling adapters, native FS/Search/Web/Terminal tools, ReAct `AgentLoop`, live execution timeline |
+| **Phase 2** | [02-phase-planning-fast-modes-and-artifacts.md](./02-phase-planning-fast-modes-and-artifacts.md) | `src/artifacts/`, `src/webview/ui/` | **Planning / Fast / Ask** modes, `implementation_plan.md` / `task.md` / `walkthrough.md`, live step checklists |
+| **Phase 3** | [03-phase-deep-context-rag-and-symbols.md](./03-phase-deep-context-rag-and-symbols.md) | `src/context/` | Persistent hybrid vector+BM25 RAG, LSP symbol graph, Rules/Skills loader, `/` slash commands |
+| **Phase 4** | [04-phase-inline-edit-and-terminal-agent.md](./04-phase-inline-edit-and-terminal-agent.md) | `src/features/`, `src/agent/` | Inline `Ctrl+I` editor diff widget, multi-file staging bar (**Accept/Reject All**), safe terminal runner |
+| **Phase 5** | [05-phase-mcp-subagents-and-polish.md](./05-phase-mcp-subagents-and-polish.md) | `src/mcp/`, `src/test/` | MCP client (`stdio`/`SSE`), background subagents, Vitest + `@vscode/test-electron` suite, Marketplace release |
