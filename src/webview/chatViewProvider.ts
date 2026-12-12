@@ -25,11 +25,23 @@ export interface MarkedSection {
   code: string;
 }
 
+export interface ChatSession {
+  id: string;
+  title: string;
+  updatedAt: number;
+  messages: ChatMessage[];
+}
+
 export class ChatViewProvider
   implements vscode.WebviewViewProvider, ChatPromptTarget {
   public static readonly viewType = 'omnicode.chatView';
 
+  private static readonly SESSIONS_KEY = 'omnicode.chatSessions';
+  private static readonly ACTIVE_SESSION_KEY = 'omnicode.activeSessionId';
+
   private view?: vscode.WebviewView;
+  private sessions: ChatSession[] = [];
+  private activeSessionId: string;
   private history: ChatMessage[] = [];
   private markedSections: MarkedSection[] = [];
   private activeAbortController?: AbortController;
@@ -39,8 +51,67 @@ export class ChatViewProvider
     private readonly settings: SettingsManager,
     private readonly router: ProviderRouter,
     private readonly codeGenerator: CodeGenerator,
-    private readonly rag: ProjectRagPipeline
-  ) { }
+    private readonly rag: ProjectRagPipeline,
+    private readonly workspaceState: vscode.Memento
+  ) {
+    this.sessions = this.workspaceState.get<ChatSession[]>(
+      ChatViewProvider.SESSIONS_KEY,
+      []
+    );
+    const savedActive = this.workspaceState.get<string>(
+      ChatViewProvider.ACTIVE_SESSION_KEY
+    );
+    if (savedActive && this.sessions.some((s) => s.id === savedActive)) {
+      this.activeSessionId = savedActive;
+      this.history =
+        this.sessions.find((s) => s.id === savedActive)?.messages ?? [];
+    } else if (this.sessions.length > 0) {
+      this.activeSessionId = this.sessions[0].id;
+      this.history = this.sessions[0].messages;
+    } else {
+      const initial = this.createEmptySession();
+      this.sessions.push(initial);
+      this.activeSessionId = initial.id;
+    }
+  }
+
+  private createEmptySession(): ChatSession {
+    return {
+      id: `session-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      title: 'New Chat',
+      updatedAt: Date.now(),
+      messages: [],
+    };
+  }
+
+  private persistSessions(): void {
+    const active = this.sessions.find((s) => s.id === this.activeSessionId);
+    if (active) {
+      active.messages = this.history.slice(-30);
+      active.updatedAt = Date.now();
+    }
+    void this.workspaceState.update(
+      ChatViewProvider.SESSIONS_KEY,
+      this.sessions.slice(0, 20)
+    );
+    void this.workspaceState.update(
+      ChatViewProvider.ACTIVE_SESSION_KEY,
+      this.activeSessionId
+    );
+  }
+
+  private syncSessions(): void {
+    void this.view?.webview.postMessage({
+      type: 'sessions',
+      activeSessionId: this.activeSessionId,
+      sessions: this.sessions.map((s) => ({
+        id: s.id,
+        title: s.title,
+        updatedAt: s.updatedAt,
+        count: s.messages.length,
+      })),
+    });
+  }
 
   resolveWebviewView(webviewView: vscode.WebviewView): void {
     this.view = webviewView;
@@ -60,7 +131,77 @@ export class ChatViewProvider
           await this.syncState();
           this.syncContext();
           this.syncMarkedSections();
+          this.syncSessions();
+          void this.view?.webview.postMessage({
+            type: 'loadSessionMessages',
+            messages: this.history,
+          });
           break;
+        case 'newSession': {
+          const next = this.createEmptySession();
+          this.sessions.unshift(next);
+          this.activeSessionId = next.id;
+          this.history = [];
+          this.markedSections = [];
+          this.persistSessions();
+          this.syncSessions();
+          this.syncMarkedSections();
+          void this.view?.webview.postMessage({
+            type: 'loadSessionMessages',
+            messages: [],
+          });
+          break;
+        }
+        case 'switchSession': {
+          const target = this.sessions.find((s) => s.id === msg.id);
+          if (target) {
+            this.activeSessionId = target.id;
+            this.history = [...target.messages];
+            this.persistSessions();
+            this.syncSessions();
+            void this.view?.webview.postMessage({
+              type: 'loadSessionMessages',
+              messages: this.history,
+            });
+          }
+          break;
+        }
+        case 'deleteSession': {
+          this.sessions = this.sessions.filter((s) => s.id !== msg.id);
+          if (this.sessions.length === 0) {
+            const fresh = this.createEmptySession();
+            this.sessions.push(fresh);
+            this.activeSessionId = fresh.id;
+            this.history = [];
+          } else if (this.activeSessionId === msg.id) {
+            this.activeSessionId = this.sessions[0].id;
+            this.history = [...this.sessions[0].messages];
+          }
+          this.persistSessions();
+          this.syncSessions();
+          void this.view?.webview.postMessage({
+            type: 'loadSessionMessages',
+            messages: this.history,
+          });
+          break;
+        }
+        case 'attachFiles': {
+          const picked = await vscode.window.showOpenDialog({
+            canSelectFiles: true,
+            canSelectFolders: true,
+            canSelectMany: true,
+            openLabel: 'Attach to OmniCode Chat',
+          });
+          if (picked && picked.length > 0) {
+            await this.handleDroppedResources(picked.map((u) => u.toString()));
+          }
+          break;
+        }
+        case 'manageApiKeys': {
+          await this.settings.manageApiKeysAndEndpoints();
+          await this.syncState();
+          break;
+        }
         case 'changeProvider':
           await this.settings.setActiveProvider(msg.provider as ProviderId);
           await this.syncState();
@@ -81,6 +222,9 @@ export class ChatViewProvider
             (s) => s.id !== msg.id
           );
           this.syncMarkedSections();
+          break;
+        case 'dropResources':
+          await this.handleDroppedResources(msg.uris as string[]);
           break;
         case 'stop':
           this.activeAbortController?.abort();
@@ -163,9 +307,79 @@ export class ChatViewProvider
       type: 'markedSections',
       sections: this.markedSections.map((s) => ({
         id: s.id,
-        label: `${s.relativePath}:${s.startLine}-${s.endLine}`,
+        label:
+          s.startLine === 0 && s.endLine === 0
+            ? s.relativePath
+            : `${s.relativePath}:${s.startLine}-${s.endLine}`,
       })),
     });
+  }
+
+  private async handleDroppedResources(rawUris: string[]): Promise<void> {
+    for (const raw of rawUris) {
+      let uri: vscode.Uri;
+      try {
+        uri =
+          raw.startsWith('file://') || raw.includes('://')
+            ? vscode.Uri.parse(raw)
+            : vscode.Uri.file(raw);
+      } catch {
+        continue;
+      }
+
+      try {
+        const stat = await vscode.workspace.fs.stat(uri);
+        const rel = vscode.workspace.asRelativePath(uri, false);
+
+        if ((stat.type & vscode.FileType.Directory) !== 0) {
+          const files = await vscode.workspace.findFiles(
+            new vscode.RelativePattern(uri, '**/*'),
+            '**/{node_modules,dist,out,.git}/**',
+            30
+          );
+          const list = files
+            .map((f) => vscode.workspace.asRelativePath(f, false))
+            .sort()
+            .join('\n');
+          const id = `${rel}/`;
+          if (!this.markedSections.some((s) => s.id === id)) {
+            this.markedSections.push({
+              id,
+              relativePath: id,
+              startLine: 0,
+              endLine: 0,
+              languageId: 'text',
+              code: `Folder contents (${files.length} files):\n${list}`,
+            });
+          }
+          this.postActionLog('Read', id, `${files.length} files`);
+        } else {
+          const bytes = await vscode.workspace.fs.readFile(uri);
+          const rawText = Buffer.from(bytes).toString('utf8');
+          const lines = rawText.split(/\r?\n/);
+          const content =
+            rawText.length > 4000
+              ? `${rawText.slice(0, 4000)}\n... [truncated]`
+              : rawText;
+          if (!this.markedSections.some((s) => s.id === rel)) {
+            this.markedSections.push({
+              id: rel,
+              relativePath: rel,
+              startLine: 1,
+              endLine: lines.length,
+              languageId: '',
+              code: content,
+            });
+          }
+          this.postActionLog('Read', rel, `${lines.length} lines`);
+        }
+      } catch {
+        // Ignore inaccessible dropped items
+      }
+    }
+
+    this.syncMarkedSections();
+    void this.view?.webview.postMessage({ type: 'focusInput' });
   }
 
   syncContext(): void {
@@ -306,6 +520,15 @@ export class ChatViewProvider
         : prompt;
 
     this.history.push({ role: 'user', content: enrichedUserMessage });
+    const activeSession = this.sessions.find(
+      (s) => s.id === this.activeSessionId
+    );
+    if (activeSession && activeSession.title === 'New Chat') {
+      activeSession.title =
+        prompt.length > 36 ? `${prompt.slice(0, 36)}...` : prompt;
+      this.syncSessions();
+    }
+    this.persistSessions();
 
     const messages: ChatMessage[] = [
       { role: 'system', content: systemContent },
@@ -321,6 +544,7 @@ export class ChatViewProvider
         onComplete: (fullText) => {
           if (fullText) {
             this.history.push({ role: 'assistant', content: fullText });
+            this.persistSessions();
           }
           void this.view?.webview.postMessage({ type: 'streamEnd' });
           if (fullText && !customSystemPrompt) {
@@ -510,34 +734,55 @@ export class ChatViewProvider
   <title>OmniCode AI</title>
 </head>
 <body>
-  <div class="toolbar">
-    <select id="providerSelect" title="AI Provider">
-      <option value="ollama">Ollama (Local)</option>
-      <option value="openai">OpenAI</option>
-      <option value="anthropic">Anthropic</option>
-      <option value="gemini">Gemini</option>
-      <option value="openrouter">OpenRouter</option>
-    </select>
-    <select id="modelSelect" title="Model"></select>
-    <button id="refreshModelsBtn" title="Refresh Models">↻</button>
-    <button id="stopBtn" class="danger" disabled title="Stop Generation">Stop</button>
-    <button id="clearBtn" title="Clear Chat">Clear</button>
+  <header class="topbar">
+    <div class="topbar-left">
+      <button id="historyBtn" class="icon-btn" title="Chat Sessions">☰ <span id="activeSessionTitle">New Chat</span></button>
+    </div>
+    <div class="topbar-right">
+      <button id="newSessionBtn" class="pill-btn" title="New Chat Session">+ New</button>
+      <button id="clearBtn" class="icon-btn" title="Clear Current Chat">Clear</button>
+    </div>
+  </header>
+
+  <div id="sessionsPanel" class="sessions-panel hidden">
+    <div class="sessions-header">
+      <span>Sessions</span>
+      <button id="closeSessionsBtn" class="icon-btn" title="Close">×</button>
+    </div>
+    <div id="sessionsList" class="sessions-list"></div>
   </div>
 
   <div id="messages" class="messages">
     <div class="empty-state">
-      Ask OmniCode AI to generate code, debug errors, or explain your current file. Active file context and diagnostics are attached automatically.
+      <strong>OmniCode AI</strong><br />
+      Ask anything, press <code>Ctrl+L</code> to mark code, or drag &amp; drop / click <code>+</code> to attach files &amp; folders.
     </div>
   </div>
 
   <div class="composer">
-    <div id="contextChips" class="context-chips"></div>
-    <div class="input-row">
-      <div class="input-box">
-        <div id="markedChips" class="marked-chips"></div>
-        <textarea id="promptInput" placeholder="Ask OmniCode AI... (Enter to send, Shift+Enter for newline)"></textarea>
+    <div class="composer-card">
+      <div id="contextChips" class="context-chips"></div>
+      <div id="markedChips" class="marked-chips"></div>
+      <textarea id="promptInput" placeholder="Ask anything... (Enter to send, Shift+Enter for newline)"></textarea>
+      <div class="composer-footer">
+        <div class="composer-tools">
+          <button id="attachBtn" class="tool-btn" title="Attach File or Folder (+)">+</button>
+          <select id="providerSelect" title="AI Provider">
+            <option value="ollama">Ollama</option>
+            <option value="openai">OpenAI</option>
+            <option value="anthropic">Anthropic</option>
+            <option value="gemini">Gemini</option>
+            <option value="openrouter">OpenRouter</option>
+          </select>
+          <select id="modelSelect" title="Model"></select>
+          <button id="refreshModelsBtn" class="tool-btn" title="Refresh Models">↻</button>
+          <button id="apiKeysBtn" class="tool-btn" title="Add / Modify API Keys & Endpoints">⚙</button>
+        </div>
+        <div class="composer-actions">
+          <button id="stopBtn" class="stop-btn hidden" title="Stop Generation">■ Stop</button>
+          <button id="sendBtn" class="send-btn" title="Send">↑</button>
+        </div>
       </div>
-      <button id="sendBtn" class="send-btn">Send</button>
     </div>
   </div>
 

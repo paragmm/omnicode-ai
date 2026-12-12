@@ -5,8 +5,16 @@
   const providerSelect = document.getElementById('providerSelect');
   const modelSelect = document.getElementById('modelSelect');
   const refreshModelsBtn = document.getElementById('refreshModelsBtn');
+  const apiKeysBtn = document.getElementById('apiKeysBtn');
+  const attachBtn = document.getElementById('attachBtn');
   const stopBtn = document.getElementById('stopBtn');
   const clearBtn = document.getElementById('clearBtn');
+  const historyBtn = document.getElementById('historyBtn');
+  const activeSessionTitle = document.getElementById('activeSessionTitle');
+  const sessionsPanel = document.getElementById('sessionsPanel');
+  const sessionsList = document.getElementById('sessionsList');
+  const closeSessionsBtn = document.getElementById('closeSessionsBtn');
+  const newSessionBtn = document.getElementById('newSessionBtn');
   const messagesEl = document.getElementById('messages');
   const contextChipsEl = document.getElementById('contextChips');
   const markedChipsEl = document.getElementById('markedChips');
@@ -34,6 +42,7 @@
       errChip.textContent = `${currentErrorCount} error${currentErrorCount === 1 ? '' : 's'}`;
       contextChipsEl.appendChild(errChip);
     }
+
     markedChipsEl.innerHTML = '';
     for (const sec of markedSections) {
       const chip = document.createElement('span');
@@ -43,7 +52,7 @@
       const removeBtn = document.createElement('button');
       removeBtn.className = 'chip-remove';
       removeBtn.textContent = '×';
-      removeBtn.title = 'Remove marked section';
+      removeBtn.title = 'Remove';
       removeBtn.addEventListener('click', () => {
         vscode.postMessage({ type: 'removeMarkedSection', id: sec.id });
       });
@@ -55,7 +64,8 @@
 
   function setStreaming(active) {
     isStreaming = active;
-    stopBtn.disabled = !active;
+    stopBtn.classList.toggle('hidden', !active);
+    sendBtn.classList.toggle('hidden', active);
     sendBtn.disabled = active;
   }
 
@@ -186,6 +196,7 @@
     const text = promptInput.value.trim();
     if (!text || isStreaming) return;
     promptInput.value = '';
+    promptInput.style.height = 'auto';
     vscode.postMessage({
       type: 'sendPrompt',
       prompt: text,
@@ -194,12 +205,21 @@
     });
   }
 
+  promptInput.addEventListener('input', () => {
+    promptInput.style.height = 'auto';
+    promptInput.style.height = Math.min(promptInput.scrollHeight, 150) + 'px';
+  });
+
   sendBtn.addEventListener('click', sendPrompt);
   promptInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       sendPrompt();
     }
+  });
+
+  attachBtn.addEventListener('click', () => {
+    vscode.postMessage({ type: 'attachFiles' });
   });
 
   providerSelect.addEventListener('change', () => {
@@ -214,14 +234,108 @@
     vscode.postMessage({ type: 'refreshModels', provider: providerSelect.value });
   });
 
+  apiKeysBtn.addEventListener('click', () => {
+    vscode.postMessage({ type: 'manageApiKeys' });
+  });
+
   stopBtn.addEventListener('click', () => {
     vscode.postMessage({ type: 'stop' });
   });
 
   clearBtn.addEventListener('click', () => {
     messagesEl.innerHTML =
-      '<div class="empty-state">Ask OmniCode AI to generate code, debug errors, or explain your current file. Active file context and diagnostics are attached automatically.</div>';
+      '<div class="empty-state"><strong>OmniCode AI</strong><br />Ask anything, press <code>Ctrl+L</code> to mark code, or drag &amp; drop / click <code>+</code> to attach files &amp; folders.</div>';
     vscode.postMessage({ type: 'clearChat' });
+  });
+
+  historyBtn.addEventListener('click', () => {
+    sessionsPanel.classList.toggle('hidden');
+  });
+
+  closeSessionsBtn.addEventListener('click', () => {
+    sessionsPanel.classList.add('hidden');
+  });
+
+  newSessionBtn.addEventListener('click', () => {
+    sessionsPanel.classList.add('hidden');
+    vscode.postMessage({ type: 'newSession' });
+  });
+
+  function extractDroppedUris(dataTransfer) {
+    const uris = [];
+    if (!dataTransfer) return uris;
+
+    const uriKeys = ['text/uri-list', 'application/vnd.code.uri-list'];
+    for (const key of uriKeys) {
+      const val = dataTransfer.getData(key);
+      if (val) {
+        for (const line of val.split(/\r?\n/)) {
+          const trimmed = line.trim();
+          if (trimmed && !trimmed.startsWith('#')) {
+            uris.push(trimmed);
+          }
+        }
+      }
+    }
+
+    if (uris.length === 0) {
+      const resourceUrls = dataTransfer.getData('resourceurls');
+      if (resourceUrls) {
+        try {
+          const parsed = JSON.parse(resourceUrls);
+          if (Array.isArray(parsed)) {
+            for (const u of parsed) {
+              if (typeof u === 'string') uris.push(u);
+            }
+          }
+        } catch {
+          // Ignore malformed resourceurls
+        }
+      }
+    }
+
+    if (uris.length === 0 && dataTransfer.files && dataTransfer.files.length > 0) {
+      for (const file of dataTransfer.files) {
+        if (file.path) {
+          uris.push(file.path);
+        }
+      }
+    }
+
+    if (uris.length === 0) {
+      const plain = dataTransfer.getData('text/plain');
+      if (plain && (plain.startsWith('file://') || /^[a-zA-Z]:[\\/]/.test(plain) || plain.startsWith('/'))) {
+        for (const line of plain.split(/\r?\n/)) {
+          const trimmed = line.trim();
+          if (trimmed) uris.push(trimmed);
+        }
+      }
+    }
+
+    return uris;
+  }
+
+  document.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    if (e.dataTransfer) {
+      e.dataTransfer.dropEffect = 'copy';
+    }
+    document.body.classList.add('drag-over');
+  });
+
+  document.addEventListener('dragleave', (e) => {
+    if (e.relatedTarget === null) {
+      document.body.classList.remove('drag-over');
+    }
+  });
+
+  document.addEventListener('drop', (e) => {
+    e.preventDefault();
+    document.body.classList.remove('drag-over');
+    const uris = extractDroppedUris(e.dataTransfer);
+    if (uris.length > 0) {
+      vscode.postMessage({ type: 'dropResources', uris });
+    }
   });
 
   window.addEventListener('message', (event) => {
@@ -230,13 +344,23 @@
       case 'state': {
         providerSelect.value = msg.provider;
         modelSelect.innerHTML = '';
-        const models = msg.models && msg.models.length ? msg.models : [msg.model];
-        for (const m of models) {
+        const models = msg.models || [];
+        if (models.length === 0) {
           const opt = document.createElement('option');
-          opt.value = m;
-          opt.textContent = m;
-          if (m === msg.model) opt.selected = true;
+          opt.value = '';
+          opt.textContent =
+            msg.provider === 'ollama'
+              ? 'No local models found'
+              : 'Set API key (⚙) & refresh (↻)';
           modelSelect.appendChild(opt);
+        } else {
+          for (const m of models) {
+            const opt = document.createElement('option');
+            opt.value = m;
+            opt.textContent = m;
+            if (m === msg.model) opt.selected = true;
+            modelSelect.appendChild(opt);
+          }
         }
         break;
       }
@@ -266,6 +390,60 @@
         promptInput.selectionStart = promptInput.selectionEnd =
           start + ref.length;
         promptInput.focus();
+        break;
+      }
+      case 'sessions': {
+        sessionsList.innerHTML = '';
+        for (const s of msg.sessions || []) {
+          if (s.id === msg.activeSessionId) {
+            activeSessionTitle.textContent = s.title;
+          }
+
+          const row = document.createElement('div');
+          row.className = `session-row${s.id === msg.activeSessionId ? ' active' : ''}`;
+
+          const title = document.createElement('span');
+          title.className = 'session-title';
+          title.textContent = s.title;
+
+          const meta = document.createElement('span');
+          meta.className = 'session-meta';
+          meta.textContent = `${s.count || 0}`;
+
+          const delBtn = document.createElement('button');
+          delBtn.className = 'session-delete';
+          delBtn.textContent = '×';
+          delBtn.title = 'Delete session';
+          delBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            vscode.postMessage({ type: 'deleteSession', id: s.id });
+          });
+
+          row.addEventListener('click', () => {
+            sessionsPanel.classList.add('hidden');
+            vscode.postMessage({ type: 'switchSession', id: s.id });
+          });
+
+          row.appendChild(title);
+          row.appendChild(meta);
+          row.appendChild(delBtn);
+          sessionsList.appendChild(row);
+        }
+        break;
+      }
+      case 'loadSessionMessages': {
+        messagesEl.innerHTML = '';
+        const list = msg.messages || [];
+        if (list.length === 0) {
+          messagesEl.innerHTML =
+            '<div class="empty-state"><strong>OmniCode AI</strong><br />Ask anything, press <code>Ctrl+L</code> to mark code, or drag &amp; drop / click <code>+</code> to attach files &amp; folders.</div>';
+        } else {
+          for (const m of list) {
+            const displayText =
+              m.role === 'user' ? m.content.split('\n\n---\nActive Editor Context:')[0] : m.content;
+            appendMessage(m.role, displayText, false);
+          }
+        }
         break;
       }
       case 'userMessage': {

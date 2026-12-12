@@ -96,4 +96,97 @@ export class SettingsManager {
     );
     return entered.trim();
   }
+
+  async manageApiKeysAndEndpoints(): Promise<void> {
+    const cloudProviders: Array<{ id: CloudProviderId; label: string }> = [
+      { id: 'openai', label: 'OpenAI API Key' },
+      { id: 'anthropic', label: 'Anthropic API Key' },
+      { id: 'gemini', label: 'Google Gemini API Key' },
+      { id: 'openrouter', label: 'OpenRouter API Key' },
+    ];
+
+    const items: Array<vscode.QuickPickItem & { actionId: string }> = [];
+    for (const p of cloudProviders) {
+      const existing = await this.getApiKey(p.id);
+      items.push({
+        label: p.label,
+        description: existing ? 'Configured ✓ (click to update or remove)' : 'Not set',
+        actionId: `key:${p.id}`,
+      });
+    }
+
+    items.push(
+      {
+        label: 'Ollama Base URL',
+        description: this.getOllamaBaseUrl(),
+        actionId: 'url:ollama',
+      },
+      {
+        label: 'OpenAI-Compatible Base URL',
+        description: this.getOpenAiBaseUrl(),
+        actionId: 'url:openai',
+      }
+    );
+
+    const pick = await vscode.window.showQuickPick(items, {
+      title: 'OmniCode AI: Manage API Keys & Endpoints',
+      placeHolder: 'Select an API key or endpoint URL to add/modify',
+    });
+
+    if (!pick) {
+      return;
+    }
+
+    if (pick.actionId.startsWith('key:')) {
+      const provider = pick.actionId.slice(4) as CloudProviderId;
+      const existing = await this.getApiKey(provider);
+      if (existing) {
+        const op = await vscode.window.showQuickPick(
+          ['Update API Key', 'Remove API Key'],
+          { placeHolder: `Modify ${pick.label}` }
+        );
+        if (op === 'Remove API Key') {
+          await this.deleteApiKey(provider);
+          vscode.window.showInformationMessage(
+            `OmniCode AI: ${pick.label} removed.`
+          );
+          return;
+        }
+        if (!op) {
+          return;
+        }
+      }
+      await this.promptAndStoreApiKey(provider);
+    } else if (pick.actionId === 'url:ollama') {
+      const url = await vscode.window.showInputBox({
+        title: 'Ollama Base URL',
+        value: this.getOllamaBaseUrl(),
+        prompt: 'Enter local or remote Ollama server URL',
+        ignoreFocusOut: true,
+      });
+      if (url?.trim()) {
+        await this.getConfig().update(
+          'ollamaBaseUrl',
+          url.trim(),
+          vscode.ConfigurationTarget.Global
+        );
+        vscode.window.showInformationMessage('OmniCode AI: Ollama Base URL updated.');
+      }
+    } else if (pick.actionId === 'url:openai') {
+      const url = await vscode.window.showInputBox({
+        title: 'OpenAI-Compatible Base URL',
+        value: this.getOpenAiBaseUrl(),
+        prompt: 'Enter OpenAI, Groq, Together, or LM Studio /v1 URL',
+        ignoreFocusOut: true,
+      });
+      if (url?.trim()) {
+        await this.getConfig().update(
+          'openaiBaseUrl',
+          url.trim(),
+          vscode.ConfigurationTarget.Global
+        );
+        vscode.window.showInformationMessage('OmniCode AI: OpenAI Base URL updated.');
+      }
+    }
+  }
 }

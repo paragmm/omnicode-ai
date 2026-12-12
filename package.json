@@ -4,6 +4,10 @@
   "description": "Local Ollama and Cloud AI coding assistant for code generation, intelligent debugging, and automated unit testing.",
   "version": "0.0.1",
   "publisher": "omnicode",
+  "author": {
+    "name": "Parag Dhali"
+  },
+  "icon": "media/icon.png",
   "engines": {
     "vscode": "^1.85.0"
   },

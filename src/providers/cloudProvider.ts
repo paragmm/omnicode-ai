@@ -20,16 +20,40 @@ export class OpenAICompatibleProvider implements LLMProvider {
   ) {}
 
   async listModels(): Promise<string[]> {
-    if (this.id === 'openrouter') {
-      return [
-        'anthropic/claude-3.5-sonnet',
-        'openai/gpt-4o',
-        'google/gemini-2.0-flash-001',
-        'qwen/qwen-2.5-coder-32b-instruct',
-        'deepseek/deepseek-chat',
-      ];
+    const apiKey = await this.getApiKey();
+    const baseURL =
+      this.id === 'openrouter'
+        ? 'https://openrouter.ai/api/v1'
+        : this.getBaseUrl();
+
+    if (!apiKey && this.id !== 'openrouter') {
+      return [];
     }
-    return ['gpt-4o', 'gpt-4o-mini', 'o3-mini', 'gpt-4-turbo'];
+
+    try {
+      const headers: Record<string, string> = {};
+      if (apiKey) {
+        headers['Authorization'] = `Bearer ${apiKey}`;
+      }
+      const res = await fetch(`${baseURL}/models`, { headers });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const data = (await res.json()) as { data?: Array<{ id?: string }> };
+      const ids = (data.data ?? [])
+        .map((m) => m.id ?? '')
+        .filter((id) => id.length > 0);
+
+      if (this.id === 'openai' && baseURL.includes('api.openai.com')) {
+        const chatIds = ids.filter((id) =>
+          /^(gpt-|o[134]-|o[134]$|chatgpt-)/.test(id)
+        );
+        return (chatIds.length > 0 ? chatIds : ids).sort();
+      }
+      return ids;
+    } catch {
+      return [];
+    }
   }
 
   async streamChat(
@@ -92,11 +116,28 @@ export class AnthropicProvider implements LLMProvider {
   constructor(private readonly getApiKey: ApiKeyResolver) {}
 
   async listModels(): Promise<string[]> {
-    return [
-      'claude-3-7-sonnet-latest',
-      'claude-3-5-sonnet-latest',
-      'claude-3-5-haiku-latest',
-    ];
+    const apiKey = await this.getApiKey();
+    if (!apiKey) {
+      return [];
+    }
+
+    try {
+      const res = await fetch('https://api.anthropic.com/v1/models', {
+        headers: {
+          'x-api-key': apiKey,
+          'anthropic-version': '2023-06-01',
+        },
+      });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const data = (await res.json()) as { data?: Array<{ id?: string }> };
+      return (data.data ?? [])
+        .map((m) => m.id ?? '')
+        .filter((id) => id.length > 0);
+    } catch {
+      return [];
+    }
   }
 
   async streamChat(
@@ -167,12 +208,35 @@ export class GeminiProvider implements LLMProvider {
   constructor(private readonly getApiKey: ApiKeyResolver) {}
 
   async listModels(): Promise<string[]> {
-    return [
-      'gemini-2.5-flash',
-      'gemini-2.5-pro',
-      'gemini-2.0-flash',
-      'gemini-1.5-pro',
-    ];
+    const apiKey = await this.getApiKey();
+    if (!apiKey) {
+      return [];
+    }
+
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(
+          apiKey
+        )}`
+      );
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const data = (await res.json()) as {
+        models?: Array<{
+          name?: string;
+          supportedGenerationMethods?: string[];
+        }>;
+      };
+      return (data.models ?? [])
+        .filter((m) =>
+          m.supportedGenerationMethods?.includes('generateContent')
+        )
+        .map((m) => (m.name ?? '').replace(/^models\//, ''))
+        .filter((id) => id.length > 0);
+    } catch {
+      return [];
+    }
   }
 
   async streamChat(

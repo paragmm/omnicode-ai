@@ -1,9 +1,5 @@
 import * as vscode from 'vscode';
-import {
-  CloudProviderId,
-  ProviderId,
-  SettingsManager,
-} from './config/settingsManager';
+import { ProviderId, SettingsManager } from './config/settingsManager';
 import {
   CodeGenerator,
   DIFF_SCHEME,
@@ -30,7 +26,8 @@ export function activate(context: vscode.ExtensionContext): void {
     settings,
     router,
     codeGenerator,
-    rag
+    rag,
+    context.workspaceState
   );
   const debuggerAssistant = new DebuggerAssistant(chatProvider);
   const testGenerator = new TestGenerator(router);
@@ -121,19 +118,7 @@ export function activate(context: vscode.ExtensionContext): void {
       await chatProvider.syncState();
     }),
     vscode.commands.registerCommand('omnicode.configureApiKey', async () => {
-      const providerChoice = await vscode.window.showQuickPick(
-        [
-          { label: 'OpenAI', value: 'openai' as CloudProviderId },
-          { label: 'Anthropic', value: 'anthropic' as CloudProviderId },
-          { label: 'Google Gemini', value: 'gemini' as CloudProviderId },
-          { label: 'OpenRouter', value: 'openrouter' as CloudProviderId },
-        ],
-        { placeHolder: 'Select provider to configure API key' }
-      );
-      if (!providerChoice) {
-        return;
-      }
-      await settings.promptAndStoreApiKey(providerChoice.value);
+      await settings.manageApiKeysAndEndpoints();
     })
   );
 }
